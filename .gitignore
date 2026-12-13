@@ -76,3 +76,7 @@ coverage.xml
 *.cover
 .hypothesis/
 .pytest_cache/ 
+# Local environments and test output (untracked 2026-12)
+poker_env/
+node_modules/
+test-results/

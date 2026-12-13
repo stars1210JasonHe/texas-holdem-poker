@@ -15,6 +15,8 @@ import threading
 import sqlite3
 from datetime import datetime
 import json
+import os
+import secrets
 
 from poker_engine import Player, Table, Bot, BotLevel
 from poker_engine.player import PlayerAction, PlayerStatus
@@ -33,7 +35,8 @@ from player_persistence import update_player_chips, get_player
 
 # 创建Flask应用
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'poker_game_secret_key_2025'
+# Set SECRET_KEY in the environment for sessions that survive a restart; otherwise a random key per run.
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode='eventlet', 
                   logger=False, engineio_logger=False, ping_timeout=30, ping_interval=25)
 
@@ -2263,8 +2266,11 @@ if __name__ == '__main__':
         cleanup_thread = threading.Thread(target=long_term_cleanup, daemon=True)
         cleanup_thread.start()
         
-        print("🌐 服务器地址: http://192.168.178.39:5000")
+        print(f"🌐 服务器地址: http://<本机IP>:{os.environ.get('POKER_PORT', '8888')}")
         print("🎮 游戏已准备就绪！")
         print("⚙️ 自动维护已启动 (每3分钟快速维护，每小时深度维护)")
     
-    socketio.run(app, host='0.0.0.0', port=8888, debug=True) 
+    # POKER_HOST=0.0.0.0 (default) lets other devices on the LAN join; POKER_DEBUG=1 only for local development:
+    # the debugger allows code execution by anyone who can reach the port.
+    socketio.run(app, host=os.environ.get('POKER_HOST', '0.0.0.0'), port=int(os.environ.get('POKER_PORT', '8888')),
+                 debug=os.environ.get('POKER_DEBUG') == '1') 

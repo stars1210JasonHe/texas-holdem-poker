@@ -109,7 +109,7 @@ python app.py
 
 5. **开始游戏**
 ```
-浏览器访问: http://localhost:5000
+浏览器访问: http://localhost:8888
 ```
 
 ### 🎮 游戏指南
@@ -255,7 +255,7 @@ python app.py
 
 5. **Start gaming**
 ```
-Visit in browser: http://localhost:5000
+Visit in browser: http://localhost:8888
 ```
 
 ### 🎮 Game Guide
