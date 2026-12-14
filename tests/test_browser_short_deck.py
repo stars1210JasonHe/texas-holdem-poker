@@ -81,14 +81,21 @@ def test_short_deck_room_plays_a_hand_in_the_browser(tmp_path):
 
             page.click('#createTableBtn')
             page.fill('#tableTitle', 'sd_smoke_room')
+            assert page.is_hidden('#shortDeckOrderSection')            # hand order: only for Short Deck
             page.click('label:has(#variantShortDeck)')
             assert page.is_hidden('#gameModeSection')
+            assert page.is_visible('#shortDeckOrderSection')
+            assert page.is_checked('input[name="sdOrder"][value="straight"]')   # default: straight > trips
+            page.click('label:has(input[name="sdOrder"][value="trips"])')       # the creator picks the other order
             page.click('.bot-increase[data-level="intermediate"]')      # add one bot
             page.click('#createTableForm button[type="submit"]')
             page.wait_for_url('**/table/**', timeout=15000)
 
             page.wait_for_function('typeof currentTableState !== "undefined" && currentTableState !== null', timeout=15000)
             assert page.evaluate('currentTableState.variant.name') == 'short_deck'
+            assert page.evaluate('currentTableState.variant.straight_beats_trips') is False   # the choice arrived
+            info = page.inner_text('#gameModeInfo')
+            assert '三条 > 顺子' in info or 'Trips > straight' in info, info
             assert 'Short Deck' in page.inner_text('#gameModeInfo') or '短牌' in page.inner_text('#gameModeInfo')
             assert page.evaluate('currentTableState.players.filter(p => p.is_bot).length') == 1
 

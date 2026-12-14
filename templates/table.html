@@ -1337,7 +1337,7 @@
         if (tableVariant().name === 'plo') {
             gameModeInfo.innerHTML = `🂠 ${I18N.t('底池限注奥马哈')} · ${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
         } else if (tableVariant().forced_bets === 'ante_button_blind') {
-            gameModeInfo.innerHTML = `🃏 ${I18N.t('短牌（6+）')} · ${I18N.t('前注/按钮盲:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
+            gameModeInfo.innerHTML = `🃏 ${I18N.t('短牌（6+）')} · ${I18N.t(tableVariant().straight_beats_trips ? '顺子 > 三条' : '三条 > 顺子')} · ${I18N.t('前注/按钮盲:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
         } else if (currentTableState.game_mode === 'ante') {
             const antePercentage = (currentTableState.ante_percentage * 100).toFixed(1);
             gameModeInfo.innerHTML = `⚖️ ${I18N.t('按比例:')} <span id="blindInfo">${antePercentage}%</span>`;

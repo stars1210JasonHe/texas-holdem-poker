@@ -141,7 +141,7 @@ python app.py
 创建房间时可选：
 - **德州扑克（标准）**：52 张牌，大小盲，规则与原引擎一致。「按比例下注」(game_mode=ante) 只是德州扑克的一个选项。
 - **短牌（6+）**：36 张牌（6~A）。A-6-7-8-9 是顺子（9 高，A 当 1 用）；没有 A-2-3-4-5。同花 > 葫芦。
-  **三条 > 顺子**（默认，部分线上「6+」平台的规则；`Variant.SHORT_DECK.with_options(straight_beats_trips=True)` 一个开关切换为顺子 > 三条，即 Triton 系列赛和经典规则的顺序）。
+  **顺子 和 三条 谁大由房主建房时选**：默认 **顺子 > 三条**（Triton 系列赛和经典规则的顺序），也可选 **三条 > 顺子**（部分线上「6+」平台的规则）。大厅和牌桌上都会显示这个房间用的是哪种。本选项出现之前建的房间保持原来的三条 > 顺子。
   强制下注：**每人交前注 + 按钮位下一个按钮盲**。房间的「小盲」设置即前注额，「大盲」即按钮盲额。
   翻牌前从按钮左手第一位开始行动，按钮最后行动（有选择权）；翻牌后同样从按钮左手开始。最小下注/加注 = 按钮盲。
   牌型分析面板暂只支持德州扑克（短牌与奥马哈房间里关闭）。
@@ -327,9 +327,10 @@ Chosen when creating a room:
 - **Texas Hold'em**: 52 cards, small + big blind; unchanged from the original engine. The proportional-betting
   option (game_mode=ante) is a Hold'em-only option, not a variant.
 - **Short Deck (6+)**: 36 cards (6 to A). A-6-7-8-9 is a straight (9-high, ace low); there is no A-2-3-4-5.
-  Flush beats full house. **Trips beat a straight** (the default, as on some online "6+" sites; one switch,
-  `Variant.SHORT_DECK.with_options(straight_beats_trips=True)`, gives straight over trips, the order used by
-  the Triton series and the classic one).
+  Flush beats full house. **Straight vs trips is chosen by the room's creator**: the default is **straight over
+  trips** (the Triton series and the classic order); **trips over straight** (as on some online "6+" sites) is the
+  other choice. The lobby and the table show which one a room plays. Rooms created before this option keep trips
+  over straight.
   Forced bets: **every player antes and the button posts a button blind**. The room's
   "small blind" field is the ante and its "big blind" field the button blind. Pre-flop action starts left of the
   button and the button acts last (it has the option); post-flop also starts left of the button.

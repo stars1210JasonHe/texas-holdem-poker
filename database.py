@@ -98,6 +98,10 @@ class PokerDatabase:
             # Migration: tournament checkpoint (JSON of Tournament.to_state(); NULL = cash table).
             if 'tournament_state' not in table_columns:
                 cursor.execute("ALTER TABLE tables ADD COLUMN tournament_state TEXT")
+            # Migration: room options of the variant (JSON, e.g. Short Deck hand order). NULL = a room stored before
+            # options existed: it keeps the rules it was created with (Variant defaults).
+            if 'variant_options' not in table_columns:
+                cursor.execute("ALTER TABLE tables ADD COLUMN variant_options TEXT")
 
             conn.commit()
             print("数据库初始化完成")
@@ -173,7 +177,8 @@ class PokerDatabase:
     def create_table(self, title: str, created_by: str, small_blind: int = 10, 
                     big_blind: int = 20, max_players: int = 9, initial_chips: int = 1000,
                     game_mode: str = "blinds", ante_percentage: float = 0.02,
-                    variant: str = "nlhe", tournament_state: Optional[str] = None) -> str:
+                    variant: str = "nlhe", tournament_state: Optional[str] = None,
+                    variant_options: Optional[str] = None) -> str:
         """创建新房间"""
         with self.lock:
             with self.get_connection() as conn:
@@ -186,11 +191,11 @@ class PokerDatabase:
                     INSERT INTO tables (
                         id, title, small_blind, big_blind, max_players, initial_chips,
                         game_mode, ante_percentage, created_by, created_at, last_activity, variant,
-                        tournament_state
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        tournament_state, variant_options
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (table_id, title, small_blind, big_blind, max_players,
                       initial_chips, game_mode, ante_percentage, created_by,
-                      current_time, current_time, variant, tournament_state))
+                      current_time, current_time, variant, tournament_state, variant_options))
                 
                 conn.commit()
                 print(f"创建新房间: {title} (ID: {table_id}) by {created_by}, 模式: {game_mode}")

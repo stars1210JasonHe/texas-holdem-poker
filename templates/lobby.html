@@ -163,7 +163,7 @@
                         <input type="radio" name="variant" value="short_deck" id="variantShortDeck" class="sr-only peer">
                         <div class="bg-gray-700 border-2 border-gray-600 rounded-lg p-2 sm:p-3 peer-checked:border-purple-500 peer-checked:bg-purple-900/30 hover:border-gray-500 transition-colors">
                             <div class="text-white font-medium text-sm sm:text-base">🃏 <span data-i18n="短牌（6+）">短牌（6+）</span></div>
-                            <div class="text-gray-400 text-xs" data-i18n="36张牌，前注+按钮盲，三条>顺子">36张牌，前注+按钮盲，三条>顺子</div>
+                            <div class="text-gray-400 text-xs" data-i18n="36张牌，前注+按钮盲">36张牌，前注+按钮盲</div>
                         </div>
                     </label>
                     <label class="cursor-pointer">
@@ -174,6 +174,28 @@
                         </div>
                     </label>
                 </div>
+            </div>
+
+            <!-- 短牌牌型大小（只在选短牌时显示） / Short Deck hand order (shown only for Short Deck) -->
+            <div id="shortDeckOrderSection" class="mb-3 sm:mb-4 hidden">
+                <label class="block text-sm font-medium text-gray-300 mb-2" data-i18n="短牌牌型大小">短牌牌型大小</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <label class="cursor-pointer">
+                        <input type="radio" name="sdOrder" value="straight" checked class="sr-only peer">
+                        <div class="bg-gray-700 border-2 border-gray-600 rounded-lg p-2 sm:p-3 peer-checked:border-purple-500 peer-checked:bg-purple-900/30 hover:border-gray-500 transition-colors">
+                            <div class="text-white font-medium text-sm sm:text-base" data-i18n="顺子 > 三条">顺子 > 三条</div>
+                            <div class="text-gray-400 text-xs" data-i18n="经典规则（Triton 等）">经典规则（Triton 等）</div>
+                        </div>
+                    </label>
+                    <label class="cursor-pointer">
+                        <input type="radio" name="sdOrder" value="trips" class="sr-only peer">
+                        <div class="bg-gray-700 border-2 border-gray-600 rounded-lg p-2 sm:p-3 peer-checked:border-purple-500 peer-checked:bg-purple-900/30 hover:border-gray-500 transition-colors">
+                            <div class="text-white font-medium text-sm sm:text-base" data-i18n="三条 > 顺子">三条 > 顺子</div>
+                            <div class="text-gray-400 text-xs" data-i18n="部分线上平台的规则">部分线上平台的规则</div>
+                        </div>
+                    </label>
+                </div>
+                <div class="text-gray-500 text-xs mt-1" data-i18n="两种规则里同花都大于葫芦">两种规则里同花都大于葫芦</div>
             </div>
 
             <!-- 游戏模式选择 -->
@@ -486,6 +508,7 @@
                 // 按比例下注是德州扑克专用选项：短牌与奥马哈都只用盲注结构
                 const holdemOnly = this.value !== 'nlhe';
                 document.getElementById('gameModeSection').classList.toggle('hidden', holdemOnly);
+                document.getElementById('shortDeckOrderSection').classList.toggle('hidden', !shortDeck);
                 if (holdemOnly) {
                     document.querySelector('input[name="gameMode"][value="blinds"]').checked = true;
                     document.getElementById('blindsSettings').classList.remove('hidden');
@@ -664,6 +687,7 @@
             initial_chips: parseInt(formData.get('initialChips')),
             game_mode: gameMode,
             variant: variant,
+            ...(variant === 'short_deck' ? {straight_beats_trips: formData.get('sdOrder') !== 'trips'} : {}),
             ante_percentage: parseFloat(formData.get('antePercentage')) / 100 || 0.02,
             bots: botConfig
         };
@@ -807,7 +831,7 @@
                 
                 <div class="grid grid-cols-2 gap-4 text-sm text-gray-300 mb-4">
                     <div>
-                        ${table.variant === 'short_deck' ? `<span class="text-purple-300">🃏 ${I18N.t('短牌（6+）')}</span><br>` : ''}
+                        ${table.variant === 'short_deck' ? `<span class="text-purple-300">🃏 ${I18N.t('短牌（6+）')} · ${I18N.t(table.straight_beats_trips ? '顺子 > 三条' : '三条 > 顺子')}</span><br>` : ''}
                         ${table.variant === 'plo' ? `<span class="text-green-300">🂠 ${I18N.t('底池限注奥马哈')}</span><br>` : ''}
                         <span class="text-gray-500">${table.game_mode === 'ante' ? I18N.t('模式:') : I18N.t('盲注:')}</span>
                         <span class="text-white">

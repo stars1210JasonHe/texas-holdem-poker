@@ -12,7 +12,7 @@ game_mode ("blinds" / "ante" proportional betting) is an older, NLHE-only table 
 """
 
 from dataclasses import dataclass, replace
-from typing import Callable, Dict, Tuple
+from typing import Callable, Dict, Optional, Tuple
 
 NO_LIMIT = 'no_limit'
 POT_LIMIT = 'pot_limit'
@@ -87,6 +87,31 @@ class Variant:
             'betting': self.betting, 'forced_bets': self.forced_bets,
             'straight_beats_trips': self.straight_beats_trips,
         }
+
+    # Room options per variant kind: option name -> type. Stored per room (tables.variant_options, JSON).
+    ROOM_OPTIONS = {KIND_SHORT_DECK: {'straight_beats_trips': bool}}
+    # What a NEW room gets when the creator does not choose. Rooms stored before an option existed keep the
+    # dataclass default (Short Deck: trips > straight), so a restart never changes a running room's rules.
+    NEW_ROOM_DEFAULTS = {KIND_SHORT_DECK: {'straight_beats_trips': True}}
+
+    def room_options(self) -> Dict:
+        """This variant's room options and their current values (what is stored and sent to clients)."""
+        return {k: getattr(self, k) for k in self.ROOM_OPTIONS.get(self.kind, {})}
+
+    @staticmethod
+    def for_room(name: str, options: Optional[Dict] = None, new_room: bool = False) -> 'Variant':
+        """The variant a room plays. options: the creator's choices (or the stored ones). new_room: fill options the
+        creator left out with NEW_ROOM_DEFAULTS. Raises ValueError on an unknown option or a value of the wrong type."""
+        base = Variant.by_name(name)
+        allowed = Variant.ROOM_OPTIONS.get(base.kind, {})
+        chosen = dict(Variant.NEW_ROOM_DEFAULTS.get(base.kind, {})) if new_room else {}
+        for k, v in (options or {}).items():
+            if k not in allowed:
+                raise ValueError(f'unknown option {k!r} for {base.name}')
+            if type(v) is not allowed[k]:
+                raise ValueError(f'option {k!r} must be {allowed[k].__name__}')
+            chosen[k] = v
+        return base.with_options(**chosen) if chosen else base
 
     @staticmethod
     def by_name(name: str) -> 'Variant':

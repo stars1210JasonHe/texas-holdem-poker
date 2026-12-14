@@ -116,6 +116,12 @@ def checkpoint_table(table) -> None:
         raise
 
 
+def stored_variant(row: Dict) -> Variant:
+    """The variant a stored room plays, with its stored room options (NULL = created before options existed)."""
+    return Variant.for_room(row.get('variant') or 'nlhe',
+                            json.loads(row['variant_options']) if row.get('variant_options') else None)
+
+
 def table_from_db_row(row: Dict) -> Table:
     """Rebuild a room from its database row (lobby list / join after a restart). A tournament room comes back as a
     tournament with its schedule, progress and every seat; raises if its stored state cannot be trusted."""
@@ -130,7 +136,7 @@ def table_from_db_row(row: Dict) -> Table:
         initial_chips=row['initial_chips'],
         game_mode=row.get('game_mode') or 'blinds',
         ante_percentage=row.get('ante_percentage') or 0.02,
-        variant=Variant.by_name(row.get('variant') or 'nlhe'),
+        variant=stored_variant(row),
         tournament=tournament
     )
     if tournament is not None:
@@ -698,6 +704,7 @@ def get_tables():
                 'game_mode': table_data.get('game_mode', 'blinds'),
                 'ante_percentage': table_data.get('ante_percentage', 0.02),
                 'variant': table_data.get('variant') or 'nlhe',
+                **tables[table_id].variant.room_options(),   # e.g. the Short Deck hand order
                 'created_by': table_data['creator_nickname'],
                 'created_by_id': table_data['created_by'],
                 'created_at': table_data['created_at'],
@@ -1236,6 +1243,13 @@ def handle_create_table(data):
         except ValueError:
             emit('error', {'message': '未知的玩法'})
             return
+        # room options of the variant (Short Deck: hand order); only the options this variant has are read
+        try:
+            variant = Variant.for_room(variant.name, {k: data[k] for k in Variant.ROOM_OPTIONS.get(variant.kind, {})
+                                                      if k in data}, new_room=True)
+        except ValueError:
+            emit('error', {'message': '玩法选项无效'})
+            return
         # 盲注 / 按比例下注（此前这里没有读取 game_mode，选「按比例下注」的房间实际按盲注进行）
         game_mode = data.get('game_mode', 'blinds')
         if game_mode not in ('blinds', 'ante'):
@@ -1311,7 +1325,8 @@ def handle_create_table(data):
                 game_mode=game_mode,
                 ante_percentage=ante_percentage,
                 variant=variant.name,
-                tournament_state=tournament_state_json(tournament)
+                tournament_state=tournament_state_json(tournament),
+                variant_options=json.dumps(variant.room_options()) if variant.room_options() else None
             )
             if db_table_id:
                 table_id = db_table_id
