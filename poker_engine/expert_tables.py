@@ -11,7 +11,7 @@ Both loaders validate the whole file and raise ValueError on anything malformed;
 to load as absent (and says so once on stdout), so a bad data file cannot stop a game.
 
 Settings (environment):
-  POKER_EXPERT_SWITCH_BB   SB first-in push/fold applies at effective stacks <= this many big blinds (default 12)
+  POKER_EXPERT_SWITCH_BB   SB first-in push/fold applies at effective stacks <= this many big blinds (default 0 = off)
   POKER_EXPERT_DATA_DIR    directory holding the files above (default poker_engine/data)
 """
 import json
@@ -22,7 +22,7 @@ import re
 from typing import Dict, List, Optional, Sequence, Tuple
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
-DEFAULT_SWITCH_BB = 12.0
+DEFAULT_SWITCH_BB = 0.0   # SB push/fold off by default: pre-registered switch rule, docs/bots_expert/RESULTS.md
 RANKS = '23456789TJQKA'
 GAMES = ('hu', '6max')
 PREFLOP_FILE = re.compile(r'^preflop_(hu|6max)_(\d+)bb\.json$')

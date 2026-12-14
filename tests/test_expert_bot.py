@@ -33,6 +33,13 @@ SUITS = [Suit.SPADES, Suit.HEARTS, Suit.DIAMONDS, Suit.CLUBS]
 RANK_BY_CH = {r.symbol if r.symbol != '10' else 'T': r for r in Rank}
 
 
+@pytest.fixture(autouse=True)
+def _sb_pushfold_on(monkeypatch):
+    """The shipped default switch depth is 0 (SB push/fold off: docs/bots_expert/RESULTS.md). These tests exercise
+    the SB chart, so they switch it on at 12 bb; test_default_switch_is_off checks the shipped default."""
+    monkeypatch.setenv('POKER_EXPERT_SWITCH_BB', '12')
+
+
 def cards_of(name):
     hi, lo = RANK_BY_CH[name[0]], RANK_BY_CH[name[1]]
     if len(name) == 2:
@@ -157,7 +164,7 @@ def test_six_max_folded_to_sb_uses_chart():
 def test_switch_depth_is_configurable(monkeypatch):
     t, b = hu_sb(BotLevel.EXPERT, 16, 'AA')
     decide(t, b)
-    assert b.expert_stats['pushfold_sb'] == 0             # 16 bb > default 12
+    assert b.expert_stats['pushfold_sb'] == 0             # 16 bb > 12 (set by the fixture)
     t, b = hu_sb(BotLevel.EXPERT, 16, 'AA')
     b.expert_switch_bb = 20
     decide(t, b)
@@ -166,6 +173,18 @@ def test_switch_depth_is_configurable(monkeypatch):
     t, b = hu_sb(BotLevel.EXPERT, 16, 'AA')
     decide(t, b)
     assert b.expert_stats['pushfold_sb'] == 1
+
+
+def test_default_switch_is_off(monkeypatch):
+    """Shipped default from the pre-registered switch rule: SB push/fold off, BB call chart on."""
+    monkeypatch.delenv('POKER_EXPERT_SWITCH_BB')
+    assert expert_tables.switch_bb() == 0.0
+    t, b = hu_sb(BotLevel.EXPERT, 10, 'AKo')
+    decide(t, b)
+    assert b.expert_stats['pushfold_sb'] == 0 and b.expert_stats['advanced'] == 1
+    t, b = hu_bb_vs_shove(BotLevel.EXPERT, 10, 'AKo')
+    decide(t, b)
+    assert b.expert_stats['pushfold_bb'] == 1
 
 
 def test_mixed_class_is_sampled_with_seeded_random():
@@ -290,6 +309,7 @@ def _run_log(variant, levels, stacks_bb, hands, seed, monkeypatch):
         log.append((self.game_stage.value, player.id, getattr(action, 'value', action), amount, r.get('amount')))
         return r
 
+    monkeypatch = pytest.MonkeyPatch()      # its own patcher: undoing it must not undo the env fixture
     monkeypatch.setattr(Table, '_execute_action', wrapped)
     monkeypatch.setattr('time.sleep', lambda s: None)
     random.seed(seed)

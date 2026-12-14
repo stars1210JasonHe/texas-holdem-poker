@@ -84,7 +84,7 @@ stay as solved.
 ## How EXPERT uses it
 
 Only in the SB-vs-BB subgame: a heads-up hand, or any hand folded to the SB with no other money in the pot. The SB
-shoves or folds when the effective stack is <= the switch depth (`POKER_EXPERT_SWITCH_BB`, default 12 bb, to be
-set from the P4 switch-point arms). The BB facing the SB's first-action shove calls or folds from `bb_call` up to
+shoves or folds when the effective stack is <= the switch depth (`POKER_EXPERT_SWITCH_BB`). The default is 0 (SB push/fold
+off): the pre-registered switch arms found push/fold worse at 8, 12, 16 and 20 bb (RESULTS.md). The BB facing the SB's first-action shove calls or folds from `bb_call` up to
 25 bb. The stack is looked up at the nearest 0.5 bb (halves round up), clamped to [1, 25]. Mixed probabilities are
 drawn with the global `random`. Every other node falls back to ADVANCED.
