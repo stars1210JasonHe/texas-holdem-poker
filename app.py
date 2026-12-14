@@ -183,28 +183,42 @@ def depart_table(table_id: str, player_id: str) -> None:
     for sid, tid in list(session_tables.items()):
         if tid == table_id and (player_sessions.get(sid) or {}).get('player_id') == player_id:
             del session_tables[sid]
+            leave_room(table_id, sid=sid, namespace='/')
     if not check_and_cleanup_table(table_id):
         try:
             after_player_departure(table_id)
         except Exception as e:
             print(f"❌ 离桌后处理失败: {e}")
     socketio.emit('lobby_update')
+    socketio.emit('stats_update', {'online_players': len(player_sessions), 'active_tables': len(tables)})
 
 
-def free_from_other_table(player_id: str, table_id: Optional[str] = None) -> Optional[str]:
-    """Before creating or joining table_id: a seat at another table is left automatically when it is abandoned.
-    Returns an error message when it cannot be (live in a hand there, or chips in a running tournament)."""
+def hand_unsettled(table) -> bool:
+    """A hand has been dealt and its pot not yet awarded (includes SHOWDOWN, unlike hand_in_progress)."""
+    return table.game_stage not in (GameStage.WAITING, GameStage.FINISHED)
+
+
+def other_table_blocker(player_id: str, table_id: Optional[str] = None) -> Optional[str]:
+    """Read-only. Before creating or joining table_id: an error message if the player's seat at another table
+    cannot be given up (live in an unsettled hand there, or chips in a running tournament), else None.
+    An abandoned seat elsewhere is not a blocker: leave_other_table() frees it right before the database write."""
     other = seated_elsewhere(player_id, table_id)
     if other is None:
         return None
     p = other.get_player(player_id)
-    live_in_hand = other.hand_in_progress() and p.status in (PlayerStatus.PLAYING, PlayerStatus.ALL_IN)
+    live_in_hand = hand_unsettled(other) and p.status in (PlayerStatus.PLAYING, PlayerStatus.ALL_IN)
     in_tournament = (other.tournament is not None and other.tournament.started
                      and not other.tournament.finished and p.chips > 0)
     if live_in_hand or in_tournament:
         return f'你还在房间「{other.title}」的牌局中，请先回到该房间离开'
-    depart_table(other.id, player_id)
     return None
+
+
+def leave_other_table(player_id: str, table_id: Optional[str] = None) -> None:
+    """Free an abandoned seat elsewhere (call after other_table_blocker returned None and all validation passed)."""
+    other = seated_elsewhere(player_id, table_id)
+    if other is not None:
+        depart_table(other.id, player_id)
 
 
 def mark_offline_humans(table) -> None:
@@ -1032,14 +1046,16 @@ def handle_disconnect():
                         for player in players_to_remove:
                             # all-in: still owed a share of the pot, so wait until this hand is settled
                             waited = 0
-                            while (table.hand_in_progress() and player.status == PlayerStatus.ALL_IN
-                                   and waited < 600):
+                            while (hand_unsettled(table) and player.status == PlayerStatus.ALL_IN
+                                   and waited < 600
+                                   and not any(s.get('player_id') == player_id
+                                               for s in list(player_sessions.values()))):
                                 time.sleep(1)
                                 waited += 1
-                            if any(s.get('player_id') == player_id for s in player_sessions.values()):
+                            if any(s.get('player_id') == player_id for s in list(player_sessions.values())):
                                 continue   # came back meanwhile
-                            if table.get_player(player.id) is None:
-                                continue
+                            if tables.get(table_id) is not table or table.get_player(player.id) is None:
+                                continue   # table closed or player already gone
                             table.remove_player(player.id)
                             db.leave_table(table_id, player.id)  # 从数据库移除
                             socketio.emit('player_left', {
@@ -1183,7 +1199,7 @@ def handle_create_table(data):
         player_info = player_sessions[session_id]
         player_id = player_info['player_id']
         nickname = player_info['nickname']
-        busy = free_from_other_table(player_id)
+        busy = other_table_blocker(player_id)
         if busy:
             emit('error', {'message': busy})
             return
@@ -1261,6 +1277,7 @@ def handle_create_table(data):
         import uuid
         table_id = str(uuid.uuid4())
         
+        leave_other_table(player_id)   # every check above has passed
         # 创建房间到数据库
         try:
             db_table_id = db.create_table(
@@ -1579,7 +1596,7 @@ def handle_join_table(data):
             return
         
         # 新玩家加入 - 处理选座位参数
-        busy = free_from_other_table(player_id, table_id)
+        busy = other_table_blocker(player_id, table_id)
         if busy:
             emit('error', {'message': busy})
             return
@@ -1593,6 +1610,13 @@ def handle_join_table(data):
                                      or not 0 <= position < table.max_players):
             emit('error', {'message': '无效的座位'})
             return
+        if len(table.players) >= table.max_players:
+            emit('error', {'message': '房间已满'})
+            return
+        if position is not None and table.seats.get(position) is not None:
+            emit('error', {'message': '该座位已有人'})
+            return
+        leave_other_table(player_id, table_id)   # every check above has passed
         if db.join_table(table_id, player_id, position):
             # 内存中也要加入指定位置
             if position is not None and table.add_player_at_position(player, position):

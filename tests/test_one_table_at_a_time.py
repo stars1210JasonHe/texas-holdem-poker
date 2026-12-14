@@ -4,6 +4,8 @@ joining a second table, so chips, cards and status were shared between the two.
 Second round: refusing outright locked out players whose old seat was abandoned (back button, lobby re-register
 within the 30 s grace period). Now an abandoned seat is left automatically; only a player live in a hand there (or
 with chips in a running tournament) is refused.
+Third round: the old seat is given up only after the new request passed every check (a failed create or join keeps
+it), the socket.io room is left too, and SHOWDOWN counts as an unsettled hand.
 """
 import json, os, subprocess, sys, textwrap
 
@@ -25,17 +27,19 @@ SCRIPT = textwrap.dedent('''
         ev = c.get_received()
         return c, next(e['args'][0]['player_id'] for e in ev if e['name'] == 'register_response')
 
-    def create(c, title):
+    def create(c, title, **kw):
+        req = dict({'title': title, 'small_blind': 10, 'big_blind': 20, 'max_players': 4,
+                    'initial_chips': 1000, 'game_mode': 'blinds', 'bots': {'beginner': 1}}, **kw)
         with contextlib.redirect_stdout(io.StringIO()):
-            c.emit('create_table', {'title': title, 'small_blind': 10, 'big_blind': 20, 'max_players': 4,
-                                    'initial_chips': 1000, 'game_mode': 'blinds', 'bots': {'beginner': 1}})
+            c.emit('create_table', req)
         ok = [e['args'][0]['table_id'] for e in c.get_received()
               if e['name'] == 'room_created' and e['args'][0].get('success')]
         return ok[0] if ok else None
 
-    (me, me_id), (other, _) = client('OneMe'), client('OneOther')
+    (me, me_id), (other, _), (third, _) = client('OneMe'), client('OneOther'), client('OneThird')
     a = create(me, 'A')
     c_tid = create(other, 'C')
+    full_tid = create(third, 'Full', max_players=2)   # creator + 1 bot = full
     out = {'first_create': a is not None}
     # live in a hand at A (the human's turn): creating or joining elsewhere is refused
     with contextlib.redirect_stdout(io.StringIO()):
@@ -53,12 +57,27 @@ SCRIPT = textwrap.dedent('''
     out['join_while_live'] = any(e['name'] == 'table_joined' and e['args'][0].get('success')
                                  for e in me.get_received())
     out['still_at_A'] = ta.get_player(me_id) is not None
+    # showdown: the pot is not awarded yet, so the player is still live there
+    ta.game_stage = A.GameStage.SHOWDOWN
+    out['create_in_showdown'] = create(me, 'S') is not None
+    # abandoned seat, but the new request fails validation: the old seat must survive
+    ta.game_stage = A.GameStage.FINISHED
+    out['bad_create'] = create(me, 'Bad', initial_chips=-5) is not None
+    with contextlib.redirect_stdout(io.StringIO()):
+        me.emit('join_table', {'table_id': full_tid})
+    out['join_full'] = any(e['name'] == 'table_joined' and e['args'][0].get('success')
+                           for e in me.get_received())
+    out['still_at_A_after_failures'] = ta.get_player(me_id) is not None
     # abandoned seat (hand over, the player went back to the lobby without pressing leave): left automatically
     ta.game_stage = A.GameStage.FINISHED
     d = create(me, 'D')
     out['create_after_abandon'] = d is not None
     out['left_A_automatically'] = ta.get_player(me_id) is None
     out['seated_at_D'] = d is not None and A.tables[d].get_player(me_id) is not None
+    # the socket.io room of A was left too: a broadcast to A no longer reaches this client
+    me.get_received()
+    A.socketio.emit('probe_room_a', {}, room=a)
+    out['still_hears_A'] = any(e['name'] == 'probe_room_a' for e in me.get_received())
     print('RESULT ' + json.dumps(out), flush=True)
     os._exit(0)
 ''')
@@ -72,5 +91,7 @@ def test_one_table_at_a_time(tmp_path):
     assert line, r.stdout[-2000:] + r.stderr[-2000:]
     out = json.loads(line[len('RESULT '):])
     assert out == {'first_create': True, 'live_hand_at_A': True, 'create_while_live': False,
-                   'join_while_live': False, 'still_at_A': True, 'create_after_abandon': True,
-                   'left_A_automatically': True, 'seated_at_D': True}, out
+                   'join_while_live': False, 'still_at_A': True, 'create_in_showdown': False,
+                   'bad_create': False, 'join_full': False, 'still_at_A_after_failures': True,
+                   'create_after_abandon': True, 'left_A_automatically': True, 'seated_at_D': True,
+                   'still_hears_A': False}, out
