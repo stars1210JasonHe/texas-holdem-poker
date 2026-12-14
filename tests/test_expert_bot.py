@@ -231,6 +231,16 @@ def test_fallback_bb_facing_shove_with_dead_money():
     same_as_advanced(build)
 
 
+def test_fallback_bb_facing_shove_with_dead_money_in_pot_only():
+    """Dead money that no live player's current bet shows (e.g. chips left by a departed player): the pot check
+    alone must catch it."""
+    def build(level):
+        t, bb = hu_bb_vs_shove(level, 10, 'ATo')
+        t.pot += BB
+        return t, bb
+    same_as_advanced(build)
+
+
 def test_fallback_sb_above_switch_depth():
     def build(level):
         return hu_sb(level, 13, '97s')
@@ -314,6 +324,22 @@ def test_other_variants_play_exactly_advanced(variant, monkeypatch):
             assert a != b          # the harness sees EXPERT's push/fold in NLHE: the comparison can fail
         else:
             assert a == b
+
+
+def test_variant_guard_alone_short_deck_bot_at_a_blinds_node():
+    """Short Deck has no small blind in this engine (ante + button blind), so the run above never reaches a
+    push/fold node there. This puts a Short Deck bot on an NLHE-shaped SB node to test the variant guard itself."""
+    def build(level):
+        t, sb = hu_sb(level, 10, 'AKo')
+        t.variant = Variant.SHORT_DECK          # the bot reads its variant from the game state
+        return t, sb
+    t1, b1 = build(BotLevel.EXPERT)
+    t2, b2 = build(BotLevel.ADVANCED)
+    assert decide(t1, b1) == decide(t2, b2)
+    assert b1.expert_stats['pushfold_sb'] == 0
+    # control: the same node in NLHE is a push/fold node (AKo shoves at 10 bb)
+    t3, b3 = hu_sb(BotLevel.EXPERT, 10, 'AKo')
+    assert decide(t3, b3)[0] == PlayerAction.ALL_IN and b3.expert_stats['pushfold_sb'] == 1
 
 
 # ---------- legality ----------
@@ -506,6 +532,24 @@ def test_preflop_table_actions_legal_all_classes(tmp_path):
             act(t, sb, PlayerAction.RAISE, 50)
             bb.hole_cards = cards_of(cls)
             assert_legal(t, bb, *decide(t, bb))
+
+
+def test_preflop_table_size_below_minimum_is_lifted(tmp_path):
+    """A table size below the legal minimum raise becomes the minimum raise, never an illegal amount."""
+    one = [[1.0] for _ in range(169)]
+    tables = hu_tables(tmp_path, {'SB:open': {'actions': ['raise_1.5'], 'probs': one},
+                                  'BB:vs_SB_open_2.5': {'actions': ['raise_3'], 'probs': one}})
+    t, (sb, bb) = new_table(2, [50, 50], [BotLevel.EXPERT, None])
+    sb.expert_tables = tables
+    d = decide(t, sb)
+    assert d == (PlayerAction.RAISE, 2 * BB) and sb.expert_stats['preflop_table'] == 1
+    assert_legal(t, sb, *d)
+    t, (sb, bb) = new_table(2, [50, 50], [None, BotLevel.EXPERT])
+    bb.expert_tables = tables
+    act(t, sb, PlayerAction.RAISE, 50)
+    d = decide(t, bb)
+    assert d == (PlayerAction.RAISE, 80) and bb.expert_stats['preflop_table'] == 1
+    assert_legal(t, bb, *d)
 
 
 def test_permutation_remaps_classes():

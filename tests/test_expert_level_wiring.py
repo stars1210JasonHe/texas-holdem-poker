@@ -31,6 +31,7 @@ SCRIPT = textwrap.dedent('''
             c.emit('add_bot', {'level': 'expert'})
             time.sleep(0.5)
         out['levels_after_add'] = sorted(p.bot_level.value for p in t.players if p.is_bot)
+        out['generic_names'] = [p.nickname for p in t.players if p.is_bot and p.nickname.startswith('机器人')]
     c.disconnect()
     print('RESULT ' + json.dumps(out), flush=True)
     os._exit(0)
@@ -45,7 +46,7 @@ def test_expert_selectable_via_sockets(tmp_path):
     assert line, r.stdout[-2000:] + r.stderr[-2000:]
     out = json.loads(line[len('RESULT '):])
     assert out == {'created': True, 'levels_after_create': ['expert'],
-                   'levels_after_add': ['expert', 'expert']}, out
+                   'levels_after_add': ['expert', 'expert'], 'generic_names': []}, out
 
 
 def test_pages_offer_expert():
