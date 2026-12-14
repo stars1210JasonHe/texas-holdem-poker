@@ -1,6 +1,9 @@
-"""A player sits at one table at a time (review finding #12).
+"""A player sits at one table at a time (review finding #12; second round F3).
 One Player object per user is shared by every table it joins; before, nothing stopped a player from creating or
 joining a second table, so chips, cards and status were shared between the two.
+Second round: refusing outright locked out players whose old seat was abandoned (back button, lobby re-register
+within the 30 s grace period). Now an abandoned seat is left automatically; only a player live in a hand there (or
+with chips in a running tournament) is refused.
 """
 import json, os, subprocess, sys, textwrap
 
@@ -19,8 +22,8 @@ SCRIPT = textwrap.dedent('''
         c = A.socketio.test_client(A.app)
         with contextlib.redirect_stdout(io.StringIO()):
             c.emit('register_player', {'nickname': nick})
-        c.get_received()
-        return c
+        ev = c.get_received()
+        return c, next(e['args'][0]['player_id'] for e in ev if e['name'] == 'register_response')
 
     def create(c, title):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -30,17 +33,32 @@ SCRIPT = textwrap.dedent('''
               if e['name'] == 'room_created' and e['args'][0].get('success')]
         return ok[0] if ok else None
 
-    me, other = client('OneMe'), client('OneOther')
+    (me, me_id), (other, _) = client('OneMe'), client('OneOther')
     a = create(me, 'A')
     c_tid = create(other, 'C')
-    out = {'first_create': a is not None, 'second_create': create(me, 'B') is not None}
+    out = {'first_create': a is not None}
+    # live in a hand at A (the human's turn): creating or joining elsewhere is refused
+    with contextlib.redirect_stdout(io.StringIO()):
+        me.emit('start_hand')
+    ta = A.tables[a]
+    for _ in range(300):
+        _s(0.02); me.get_received()
+        cur = ta.get_current_player()
+        if ta.hand_in_progress() and cur is not None and not cur.is_bot:
+            break
+    out['live_hand_at_A'] = ta.hand_in_progress()
+    out['create_while_live'] = create(me, 'B') is not None
     with contextlib.redirect_stdout(io.StringIO()):
         me.emit('join_table', {'table_id': c_tid})
-    out['join_other'] = any(e['name'] == 'table_joined' and e['args'][0].get('success') for e in me.get_received())
-    with contextlib.redirect_stdout(io.StringIO()):
-        me.emit('leave_table')
-    me.get_received()
-    out['create_after_leaving'] = create(me, 'D') is not None
+    out['join_while_live'] = any(e['name'] == 'table_joined' and e['args'][0].get('success')
+                                 for e in me.get_received())
+    out['still_at_A'] = ta.get_player(me_id) is not None
+    # abandoned seat (hand over, the player went back to the lobby without pressing leave): left automatically
+    ta.game_stage = A.GameStage.FINISHED
+    d = create(me, 'D')
+    out['create_after_abandon'] = d is not None
+    out['left_A_automatically'] = ta.get_player(me_id) is None
+    out['seated_at_D'] = d is not None and A.tables[d].get_player(me_id) is not None
     print('RESULT ' + json.dumps(out), flush=True)
     os._exit(0)
 ''')
@@ -53,5 +71,6 @@ def test_one_table_at_a_time(tmp_path):
     line = next((l for l in r.stdout.splitlines() if l.startswith('RESULT ')), None)
     assert line, r.stdout[-2000:] + r.stderr[-2000:]
     out = json.loads(line[len('RESULT '):])
-    assert out == {'first_create': True, 'second_create': False, 'join_other': False,
-                   'create_after_leaving': True}, out
+    assert out == {'first_create': True, 'live_hand_at_A': True, 'create_while_live': False,
+                   'join_while_live': False, 'still_at_A': True, 'create_after_abandon': True,
+                   'left_A_automatically': True, 'seated_at_D': True}, out

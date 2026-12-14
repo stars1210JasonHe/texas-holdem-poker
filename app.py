@@ -172,6 +172,41 @@ def seated_elsewhere(player_id: str, table_id: Optional[str] = None) -> Optional
     return None
 
 
+def depart_table(table_id: str, player_id: str) -> None:
+    """Take a player off a table the way the leave_table event does (memory, database, broadcast, clean-up)."""
+    table = tables.get(table_id)
+    if not table or table.get_player(player_id) is None:
+        return
+    table.remove_player(player_id)
+    db.leave_table(table_id, player_id)
+    socketio.emit('player_left', {'player_id': player_id}, room=table_id)
+    for sid, tid in list(session_tables.items()):
+        if tid == table_id and (player_sessions.get(sid) or {}).get('player_id') == player_id:
+            del session_tables[sid]
+    if not check_and_cleanup_table(table_id):
+        try:
+            after_player_departure(table_id)
+        except Exception as e:
+            print(f"❌ 离桌后处理失败: {e}")
+    socketio.emit('lobby_update')
+
+
+def free_from_other_table(player_id: str, table_id: Optional[str] = None) -> Optional[str]:
+    """Before creating or joining table_id: a seat at another table is left automatically when it is abandoned.
+    Returns an error message when it cannot be (live in a hand there, or chips in a running tournament)."""
+    other = seated_elsewhere(player_id, table_id)
+    if other is None:
+        return None
+    p = other.get_player(player_id)
+    live_in_hand = other.hand_in_progress() and p.status in (PlayerStatus.PLAYING, PlayerStatus.ALL_IN)
+    in_tournament = (other.tournament is not None and other.tournament.started
+                     and not other.tournament.finished and p.chips > 0)
+    if live_in_hand or in_tournament:
+        return f'你还在房间「{other.title}」的牌局中，请先回到该房间离开'
+    depart_table(other.id, player_id)
+    return None
+
+
 def mark_offline_humans(table) -> None:
     """Before dealing: a human with no live session is DISCONNECTED (not dealt in), whatever status the last hand
     left them with. Players who went offline while folded or all-in keep that status until here."""
@@ -995,6 +1030,16 @@ def handle_disconnect():
                     for table_id, table in list(tables.items()):
                         players_to_remove = [p for p in table.players if p.id == player_id]
                         for player in players_to_remove:
+                            # all-in: still owed a share of the pot, so wait until this hand is settled
+                            waited = 0
+                            while (table.hand_in_progress() and player.status == PlayerStatus.ALL_IN
+                                   and waited < 600):
+                                time.sleep(1)
+                                waited += 1
+                            if any(s.get('player_id') == player_id for s in player_sessions.values()):
+                                continue   # came back meanwhile
+                            if table.get_player(player.id) is None:
+                                continue
                             table.remove_player(player.id)
                             db.leave_table(table_id, player.id)  # 从数据库移除
                             socketio.emit('player_left', {
@@ -1138,8 +1183,9 @@ def handle_create_table(data):
         player_info = player_sessions[session_id]
         player_id = player_info['player_id']
         nickname = player_info['nickname']
-        if seated_elsewhere(player_id):
-            emit('error', {'message': '你已在其他房间中，请先离开再创建房间'})
+        busy = free_from_other_table(player_id)
+        if busy:
+            emit('error', {'message': busy})
             return
         
         # 获取创建参数
@@ -1184,6 +1230,8 @@ def handle_create_table(data):
                     schedule = validate_schedule(sched)
                 else:
                     schedule = default_schedule(int(data.get('small_blind', 10)), int(data.get('big_blind', 20)))
+                if max(bb for _, bb in schedule) > MAX_CHIPS:
+                    raise ValueError(f'blinds must not exceed {MAX_CHIPS}')
                 tournament = Tournament(initial_chips, schedule, hands_per_level)
             except (ValueError, TypeError) as e:
                 emit('error', {'message': f'锦标赛参数无效: {e}'})
@@ -1531,8 +1579,9 @@ def handle_join_table(data):
             return
         
         # 新玩家加入 - 处理选座位参数
-        if seated_elsewhere(player_id, table_id):
-            emit('error', {'message': '你已在其他房间中，请先离开再加入'})
+        busy = free_from_other_table(player_id, table_id)
+        if busy:
+            emit('error', {'message': busy})
             return
         if table.tournament is not None and table.tournament.started:
             emit('error', {'message': '锦标赛已开始，不能再加入'})
@@ -1553,7 +1602,7 @@ def handle_join_table(data):
                 session_tables[session_id] = table_id
                 join_room(table_id)
             else:
-                db.leave_table(table_id, player_id)   # undo the row written above
+                db.remove_seat(table_id, player_id)   # undo only the row written above
                 emit('error', {'message': f'座位{position + 1}已被占用或添加失败' if position is not None
                                else '添加失败'})
                 return

@@ -36,3 +36,8 @@ def test_all_in_player_stays_in_the_pot(result):
 def test_offline_player_not_dealt_next_hand(result):
     r = result['offline_next_hand']
     assert r['status_at_deal'] == 'disconnected', r
+
+
+def test_all_in_player_not_removed_before_the_hand_ends(result):
+    r = result['allin_removal']
+    assert r == {'seated_during_hand': True, 'seated_after_hand': False}, r

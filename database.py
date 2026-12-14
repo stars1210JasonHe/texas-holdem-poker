@@ -358,6 +358,13 @@ class PokerDatabase:
             
             return players
     
+    def remove_seat(self, table_id: str, player_id: str) -> None:
+        """Delete exactly one seat row (no room closing): undoes a join_table whose in-memory half failed."""
+        with self.lock:
+            with self.get_connection() as conn:
+                conn.execute('DELETE FROM table_players WHERE table_id = ? AND player_id = ?', (table_id, player_id))
+                conn.commit()
+
     def leave_table(self, table_id: str, player_id: str) -> bool:
         """玩家离开房间"""
         with self.lock:

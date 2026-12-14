@@ -12,7 +12,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 os.environ.setdefault('POKER_ASYNC_MODE', 'threading')
 _real_sleep = time.sleep
-time.sleep = lambda s: _real_sleep(min(s, 0.02) if s < 10 else s)   # keep the 30 s reconnect grace period
+GRACE = None   # None: the real 30 s reconnect grace period; a probe may shorten it
+time.sleep = lambda s: _real_sleep(min(s, 0.02) if s < 10 else (GRACE if GRACE is not None else s))
 with contextlib.redirect_stdout(io.StringIO()):
     import app as A
 from poker_engine.player import PlayerStatus
@@ -93,7 +94,50 @@ def offline_before_next_hand():
     return {'status_before_deal': before, 'status_at_deal': t.get_player(me).status.value}
 
 
+def allin_removal_waits_for_hand():
+    """The grace period expires while the player is all-in and the hand is still running: they must stay seated
+    (they are owed a share of the pot) and be removed only once the hand is over. A second human holds the action
+    so the hand stays open (with bots only, the disconnect lets them finish the hand at once)."""
+    global GRACE
+    a = A.socketio.test_client(A.app)
+    b = A.socketio.test_client(A.app)
+    with contextlib.redirect_stdout(io.StringIO()):
+        a.emit('register_player', {'nickname': 'DcWaitA'})
+        b.emit('register_player', {'nickname': 'DcWaitB'})
+    ida = next(e['args'][0]['player_id'] for e in a.get_received() if e['name'] == 'register_response')
+    idb = next(e['args'][0]['player_id'] for e in b.get_received() if e['name'] == 'register_response')
+    with contextlib.redirect_stdout(io.StringIO()):
+        a.emit('create_table', {'title': 'dc wait', 'small_blind': 10, 'big_blind': 20, 'max_players': 3,
+                                'initial_chips': 1000, 'game_mode': 'blinds', 'bots': {'beginner': 1}})
+    tid = next(e['args'][0]['table_id'] for e in a.get_received()
+               if e['name'] == 'room_created' and e['args'][0].get('success'))
+    t = A.tables[tid]
+    with contextlib.redirect_stdout(io.StringIO()):
+        b.emit('join_table', {'table_id': tid})
+        a.emit('start_hand')
+    for _ in range(500):
+        _real_sleep(0.02)
+        a.get_received(); b.get_received()
+        cur = t.get_current_player()
+        if t.hand_in_progress() and cur is not None and cur.id == idb:
+            break
+    else:
+        return {'setup_failed': True, 'stage': t.game_stage.value}
+    allin(t.get_player(ida), t)
+    GRACE = 0.3
+    with contextlib.redirect_stdout(io.StringIO()):
+        a.disconnect()
+    _real_sleep(1.5)
+    during = t.get_player(ida) is not None and t.hand_in_progress()
+    t.game_stage = A.GameStage.FINISHED       # the hand settles
+    _real_sleep(1.5)
+    after = t.get_player(ida) is not None
+    GRACE = None
+    return {'seated_during_hand': during, 'seated_after_hand': after}
+
+
 print('RESULT ' + json.dumps({'folded': probe('fold', fold), 'all_in': probe('allin', allin),
+                              'allin_removal': allin_removal_waits_for_hand(),
                               'offline_next_hand': offline_before_next_hand()}, ensure_ascii=False),
       flush=True)
 os._exit(0)   # do not wait for the 30 s removal threads
