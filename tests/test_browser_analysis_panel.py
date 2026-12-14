@@ -92,9 +92,26 @@ def _panel_reading(page, variant, base):
     assert page.evaluate('currentTableState.variant.name') == variant
 
     deadline = time.time() + 240
+    last = {}
     while time.time() < deadline:
+        last = page.evaluate('''() => ({stage: currentTableState.game_stage, hand: currentTableState.hand_number,
+            game_over: currentTableState.game_over, cur: currentTableState.current_player_id,
+            chips: currentTableState.players.map(p => [p.nickname, p.chips, p.status])})''')
+        last['start_visible'] = page.is_visible('#startHandBtn')
+        last['vote_visible'] = page.is_visible('#voteNextRoundBtn')
+        last['my_turn'] = page.is_visible('#actionButtons')
+        modal_ok = 'div.fixed.inset-0.z-50 button'   # the end-of-hand result popup covers the table until closed
+        if page.locator(modal_ok).count() and page.locator(modal_ok).first.is_visible():
+            page.locator(modal_ok).first.click()
+            time.sleep(0.3)
+            continue
         if page.is_visible('#startHandBtn'):
             page.click('#startHandBtn')
+            time.sleep(1.0)
+            continue
+        # after a hand that ended before the flop (the bot folded), the next hand starts by vote
+        if page.is_visible('#voteNextRoundBtn') and page.is_enabled('#voteNextRoundBtn'):
+            page.click('#voteNextRoundBtn')
             time.sleep(1.0)
             continue
         snap = page.evaluate(SNAPSHOT_JS)
@@ -103,7 +120,13 @@ def _panel_reading(page, variant, base):
             time.sleep(0.8)                      # panel debounce (150 ms) + compute; then read again, must be stable
             again = page.evaluate(SNAPSHOT_JS)
             if again == snap:
+                # the room's Short Deck hand order (a room option): the reference must rank hands the same way
+                snap['straight_beats_trips'] = page.evaluate('!!currentTableState.variant.straight_beats_trips')
                 return snap
+            continue
+        if my_turn and last.get('hand') == 1 and page.is_visible('#foldBtn'):
+            page.click('#foldBtn')            # end hand 1 at once: every run then starts hand 2 by vote
+            time.sleep(0.4)
             continue
         if my_turn:
             for btn in ('#checkBtn', '#callBtn'):
@@ -111,7 +134,9 @@ def _panel_reading(page, variant, base):
                     page.click(btn)
                     break
         time.sleep(0.4)
-    raise AssertionError(f'{variant}: never saw the panel on my turn after the flop')
+    snap = page.evaluate(SNAPSHOT_JS)
+    raise AssertionError(f'{variant}: never saw the panel on my turn after the flop; last state {last}; '
+                         f'panel {snap}')
 
 
 def _check(variant, snap):
@@ -120,7 +145,8 @@ def _check(variant, snap):
     assert m, snap['strength']
     shown = float(m.group(1))
     assert 0.0 <= shown <= 100.0
-    wins, ties, total = engine_counts(variant, hole, board)
+    wins, ties, total = engine_counts(variant, hole, board,
+                                      straight_beats_trips=bool(snap.get('straight_beats_trips')))
     exact = 100.0 * wins / total
     assert abs(shown - exact) <= 0.05 + 1e-9, (variant, hole, board, shown, exact)
     unseen = (36 if variant == 'short_deck' else 52) - len(hole) - len(board)

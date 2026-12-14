@@ -24,7 +24,15 @@ playwright = pytest.importorskip('playwright.sync_api')
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-PORT = int(os.environ.get('BROWSER_PORT_PLO', '8893'))
+def _free_port():
+    """A port nobody listens on now (a fixed port collided with another checkout's test run on this machine)."""
+    import socket
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+PORT = int(os.environ['BROWSER_PORT_PLO']) if os.environ.get('BROWSER_PORT_PLO') else _free_port()
 BASE = f'http://127.0.0.1:{PORT}'
 
 
