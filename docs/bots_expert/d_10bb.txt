@@ -1,0 +1,4 @@
+nlhe             expert vs advanced         -7.9 bb/100  95% CI [-15.2, -0.7]  (8000 hands, sd/deal 4.7 bb, unfinished 0, chip errors 0, cpu 760s)  [all-in adjusted -12.1 [-19.8, -4.4], sd 5.0, 1513 hands]
+           expert decisions: {'a': {'pushfold_sb': 4000, 'pushfold_bb': 0, 'preflop_table': 0, 'advanced': 13352}}
+nlhe       expert/permuted=7 vs advanced        -28.0 bb/100  95% CI [-36.6, -19.3]  (8000 hands, sd/deal 5.6 bb, unfinished 0, chip errors 0, cpu 642s)  [all-in adjusted -25.2 [-33.1, -17.3], sd 5.1, 1804 hands]
+           expert decisions: {'a': {'pushfold_sb': 4000, 'pushfold_bb': 0, 'preflop_table': 0, 'advanced': 13515}}

@@ -1,0 +1,56 @@
+{
+ "args": {
+  "out": "docs/bots_expert/c_switch_8bb.json",
+  "variants": "nlhe",
+  "pairs": "expert/switch=99:expert/switch=0",
+  "deals": 4000,
+  "chunks": 20,
+  "seed": 1,
+  "workers": 5,
+  "stack_bb": 8.0
+ },
+ "results": [
+  {
+   "variant": "nlhe",
+   "a": "expert/switch=99",
+   "b": "expert/switch=0",
+   "deals": 4000,
+   "hands": 8000,
+   "bb_per_100": -6.745625000000002,
+   "se": 3.0637668460632677,
+   "ci95": [
+    -12.750608018284007,
+    -0.7406419817159975
+   ],
+   "sd_per_deal_bb": 3.875392581308162,
+   "unfinished_hands": 0,
+   "chip_errors": 0,
+   "profile": "default",
+   "cpu_seconds": 747.3365346000355,
+   "allin_adjusted": {
+    "bb_per_100": -7.66542095959596,
+    "se": 3.3036199090777667,
+    "ci95": [
+     -14.140515981388383,
+     -1.1903259378035376
+    ],
+    "sd_per_deal_bb": 4.178785374465646,
+    "hands_adjusted": 1787
+   },
+   "expert_decisions": {
+    "a": {
+     "pushfold_sb": 4000,
+     "pushfold_bb": 0,
+     "preflop_table": 0,
+     "advanced": 13440
+    },
+    "b": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 2502,
+     "preflop_table": 0,
+     "advanced": 11724
+    }
+   }
+  }
+ ]
+}

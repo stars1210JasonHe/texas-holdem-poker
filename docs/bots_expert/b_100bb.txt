@@ -1,0 +1,6 @@
+nlhe             expert vs advanced         -6.3 bb/100  95% CI [-17.5, +4.9]  (8000 hands, sd/deal 7.2 bb, unfinished 0, chip errors 0, cpu 1054s)  [all-in adjusted -8.3 [-19.3, +2.7], sd 7.1, 33 hands]
+           expert decisions: {'a': {'pushfold_sb': 0, 'pushfold_bb': 0, 'preflop_table': 0, 'advanced': 21584}}
+nlhe             expert vs beginner        +31.0 bb/100  95% CI [+24.2, +37.7]  (8000 hands, sd/deal 4.3 bb, unfinished 0, chip errors 0, cpu 359s)  [all-in adjusted +30.5 [+24.0, +37.0], sd 4.2, 1 hands]
+           expert decisions: {'a': {'pushfold_sb': 0, 'pushfold_bb': 0, 'preflop_table': 0, 'advanced': 17138}}
+nlhe             expert vs intermediate   +136.1 bb/100  95% CI [+104.5, +167.7]  (8000 hands, sd/deal 20.4 bb, unfinished 0, chip errors 0, cpu 1161s)  [all-in adjusted +142.5 [+110.3, +174.8], sd 20.8, 127 hands]
+           expert decisions: {'a': {'pushfold_sb': 0, 'pushfold_bb': 0, 'preflop_table': 0, 'advanced': 28659}}
