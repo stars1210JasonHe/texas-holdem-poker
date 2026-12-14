@@ -196,8 +196,6 @@ action-music.mp3   # 紧张时刻音乐
 - **身份只靠昵称**：没有账号密码。用一个在线玩家的昵称登录会接管他的会话。适合朋友之间或局域网里玩，不适合公开部署后让陌生人进。
 - **重启后长时间不回来的真人**：服务器重启后真人以「断线」状态恢复，不发牌也不淘汰，但没有超时移除。如果他和另一名玩家是最后两个有筹码的人，锦标赛会停住。
 - **多线程模式**（`POKER_ASYNC_MODE=threading`）下，同一玩家同时发出两个行动可能都通过轮次检查。默认的 eventlet 模式在检查和改动之间不切换任务，按代码推断不受影响（未实测）。
-- **断线的全下玩家**：会等这手牌结算完再移除，但最多等 10 分钟。
-- **结算时出错**：如果一手牌结算过程中抛出异常，牌桌可能停在当前阶段，投票和重新开始都无法恢复，需要重启服务器（按代码推断，未复现）。
 
 ### 📞 联系方式
 
@@ -437,9 +435,6 @@ server {
 - **Threading mode** (`POKER_ASYNC_MODE=threading`): two simultaneous actions from the same player can both pass
   the turn check. The default eventlet mode does not switch tasks between the check and the change, so by reading
   the code it is not affected (not tested).
-- **Disconnected all-in players** are removed only after the hand is settled, but the wait is capped at 10 minutes.
-- **An error during settlement** can leave a table stuck in its current stage; voting and restart cannot recover
-  it, a server restart is needed (by reading the code, not reproduced).
 
 ### 🤝 Contributing
 

@@ -6,6 +6,7 @@ Table management for poker game
 import uuid
 import time
 import random
+import traceback
 from typing import List, Dict, Optional, Tuple
 from enum import Enum
 from .card import Card, Deck
@@ -1112,6 +1113,32 @@ class Table:
         return sorted(order, key=lambda p: (self._participants().index(p) - dealer_idx - 1) % n)
 
     def _determine_winner(self) -> Dict:
+        """Settle the hand; if settlement raises, every chip goes back and the hand ends (no table stuck in SHOWDOWN).
+        At settlement the pot equals the participants' total_bet (measured), so restoring the chip snapshot and
+        refunding each total_bet returns exactly what was put in."""
+        participants = list(self._participants())
+        chips_before = {p.id: p.chips for p in participants}
+        pot_before = self.pot
+        try:
+            return self._settle_hand()
+        except Exception as e:
+            print(f"❌ 结算出错，退回本手牌全部下注: {e}")
+            traceback.print_exc()
+            for p in participants:
+                p.chips = chips_before[p.id] + p.total_bet
+            refunded = sum(p.total_bet for p in participants)
+            if refunded != pot_before:
+                print(f"⚠️ 退回 {refunded} 与底池 {pot_before} 不一致")
+            self.pot = 0
+            self.game_stage = GameStage.FINISHED
+            return {
+                'winner': None, 'winners': [], 'pots': [], 'showdown_players': [],
+                'community_cards': [card.to_dict() for card in self.community_cards],
+                'pot': pot_before, 'is_showdown': False,
+                'settlement_error': True, 'refunded': refunded,
+            }
+
+    def _settle_hand(self) -> Dict:
         """结算本手牌：支持弃牌获胜、摊牌比牌、边池、平分底池与退还无人跟注的筹码"""
         contenders = [p for p in self.players if p.status in (PlayerStatus.PLAYING, PlayerStatus.ALL_IN)]
         total_pot = self.pot

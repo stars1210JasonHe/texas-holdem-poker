@@ -1051,13 +1051,11 @@ def handle_disconnect():
                         players_to_remove = [p for p in table.players if p.id == player_id]
                         for player in players_to_remove:
                             # all-in: still owed a share of the pot, so wait until this hand is settled
-                            waited = 0
                             while (hand_unsettled(table) and player.status == PlayerStatus.ALL_IN
-                                   and waited < 600
+                                   and tables.get(table_id) is table
                                    and not any(s.get('player_id') == player_id
                                                for s in list(player_sessions.values()))):
                                 time.sleep(1)
-                                waited += 1
                             if any(s.get('player_id') == player_id for s in list(player_sessions.values())):
                                 continue   # came back meanwhile
                             if tables.get(table_id) is not table or table.get_player(player.id) is None:
@@ -2552,7 +2550,9 @@ def handle_hand_end(table_id, winner, showdown_info):
         winner_message = "手牌结束"
         showdown_players = []
         
-        if showdown_info.get('winners'):
+        if showdown_info.get('settlement_error'):
+            winner_message = f"本手牌结算出错，所有下注（${showdown_info.get('refunded', 0)}）已退回"
+        elif showdown_info.get('winners'):
             # 引擎按边池/平分结算后的真实赢得金额（可能有多名赢家）
             winner_list = [{'nickname': w['nickname'], 'chips': w['chips'], 'amount': w['amount']}
                            for w in showdown_info['winners']]

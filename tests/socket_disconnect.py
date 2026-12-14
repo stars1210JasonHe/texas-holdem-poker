@@ -138,7 +138,8 @@ def allin_removal_waits_for_hand():
     GRACE = 0.3
     with contextlib.redirect_stdout(io.StringIO()):
         a.disconnect()
-    _real_sleep(1.5)
+    # 16 s: past the old 600-step cap (each 1 s sleep is 0.02 s here, so the cap ran out after about 12 s)
+    _real_sleep(16)
     during = t.get_player(ida) is not None and t.hand_in_progress()
     t.game_stage = A.GameStage.FINISHED       # the hand settles
     _real_sleep(1.5)
