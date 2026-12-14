@@ -16,6 +16,28 @@ POKER_DEBUG = os.environ.get('POKER_DEBUG', 'false').lower() in ('1', 'true', 'y
 #   POKER_ALLOW_WERKZEUG: threading 模式下 Flask-SocketIO 只在 stdin 是终端时才肯启动 Werkzeug 服务器；
 #   无终端启动（自动化测试的子进程）时设为 1 显式放行。默认关闭，行为不变。
 POKER_ALLOW_WERKZEUG = os.environ.get('POKER_ALLOW_WERKZEUG', 'false').lower() in ('1', 'true', 'yes')
+#   Absent players (WS6):
+#   POKER_RECONNECT_GRACE: seconds a disconnected player keeps the seat before leaving (default 30; cash tables, and
+#     tournaments in 'eliminate' mode).
+#   POKER_RESTORE_ABSENT_TIMEOUT: after a restart, seconds a tournament player restored as disconnected has to come
+#     back before leaving the tournament (default 300; 0 = never). Only in 'eliminate' mode.
+#   POKER_ABSENT_TOURNAMENT: blind_off (default) = an absent tournament player keeps the seat, is dealt in, posts
+#     blinds and antes, and is checked/folded automatically until they come back or bust (whether they disconnected
+#     or were restored after a restart); eliminate = they leave after the grace / restore timeout.
+def _env_seconds(name, default):
+    try:
+        return max(0.0, float(os.environ.get(name, default)))
+    except ValueError:
+        print(f"⚠️ {name} 不是数字，使用默认值 {default}")
+        return float(default)
+
+
+POKER_RECONNECT_GRACE = _env_seconds('POKER_RECONNECT_GRACE', 30)
+POKER_RESTORE_ABSENT_TIMEOUT = _env_seconds('POKER_RESTORE_ABSENT_TIMEOUT', 300)
+POKER_ABSENT_TOURNAMENT = os.environ.get('POKER_ABSENT_TOURNAMENT', 'blind_off').strip().lower()
+if POKER_ABSENT_TOURNAMENT not in ('blind_off', 'eliminate'):
+    print(f"⚠️ POKER_ABSENT_TOURNAMENT={POKER_ABSENT_TOURNAMENT!r} 无效，使用 blind_off")
+    POKER_ABSENT_TOURNAMENT = 'blind_off'
 
 # ⚠️ eventlet 模式必须在导入其他库之前完成 monkey patch，
 # 否则 time.sleep 等调用会阻塞整个服务器（所有玩家连接卡死）
@@ -143,6 +165,8 @@ def table_from_db_row(row: Dict) -> Table:
     )
     if tournament is not None:
         _restore_tournament_seats(table, state)
+        table.deal_in_absent = blinds_off(table)
+        schedule_restored_absent(table)
     return table
 
 
@@ -306,10 +330,95 @@ def leave_other_table(player_id: str, table_id: Optional[str] = None) -> None:
             traceback.print_exc()
 
 
+def online_player_ids() -> set:
+    return {info.get('player_id') for info in list(player_sessions.values()) if isinstance(info, dict)}
+
+
+def blinds_off(table) -> bool:
+    """A tournament table where absent players are blinded off rather than removed (POKER_ABSENT_TOURNAMENT)."""
+    return table.tournament is not None and POKER_ABSENT_TOURNAMENT == 'blind_off'
+
+
+def vote_voters(table) -> list:
+    """Humans whose vote starts the next hand. In blind-off mode absent players do not hold the table up."""
+    humans = [p for p in table.players if not p.is_bot]
+    if blinds_off(table):
+        online = online_player_ids()
+        humans = [p for p in humans if p.id in online]
+    return humans
+
+
+def back_online(table, player_id: str) -> None:
+    """A player of this table is connected again: they act for themselves from now on."""
+    away = getattr(table, 'away_ids', None)
+    if away:
+        away.discard(player_id)
+
+
+def remove_if_still_absent(player_id: str, nickname: str, table_ids=None) -> None:
+    """Take a player who has not come back off their tables (all tables, or only table_ids). A tournament table in
+    blind-off mode keeps them. An all-in player in an unsettled hand is removed when that hand is settled."""
+    if player_id in online_player_ids():
+        return
+    print(f"移除未重连的玩家 {nickname}")
+    tables_to_check = []
+    for table_id, table in list(tables.items()):
+        if table_ids is not None and table_id not in table_ids:
+            continue
+        with table_lock(table_id):
+            if blinds_off(table):
+                continue
+            for player in [p for p in table.players if p.id == player_id]:
+                # all-in: still owed a share of the pot. handle_hand_end removes them once the
+                # hand is settled (no time limit, and no thread waiting on a stalled table)
+                if hand_unsettled(table) and player.status == PlayerStatus.ALL_IN:
+                    pending_departures.setdefault(table_id, set()).add(player.id)
+                    continue
+                table.remove_player(player.id)
+                db.leave_table(table_id, player.id)  # 从数据库移除
+                socketio.emit('player_left', {
+                    'nickname': player.nickname,
+                    'remaining_players': len(table.players)
+                }, room=table_id)
+                tables_to_check.append(table_id)
+    # 检查并清理空房间
+    for table_id in set(tables_to_check):
+        if not check_and_cleanup_table(table_id):
+            try:
+                after_player_departure(table_id)
+            except Exception as e:
+                print(f"❌ 断线移除后处理失败: {e}")
+    socketio.emit('stats_update', {'online_players': len(player_sessions), 'active_tables': len(tables)})
+
+
+def schedule_absent_removal(player_id: str, nickname: str, delay: float, table_ids=None) -> None:
+    """The one timer for absent players: a disconnect (POKER_RECONNECT_GRACE) and a restore after a restart
+    (POKER_RESTORE_ABSENT_TIMEOUT) both use it."""
+    def run():
+        time.sleep(delay)
+        try:
+            remove_if_still_absent(player_id, nickname, table_ids)
+        except Exception as e:
+            print(f"❌ 移除未重连玩家失败: {e}")
+    socketio.start_background_task(run)
+
+
+def schedule_restored_absent(table) -> None:
+    """After a restart: tournament players restored as disconnected leave after POKER_RESTORE_ABSENT_TIMEOUT
+    unless they come back (eliminate mode; 0 = never). In blind-off mode they stay and are blinded off."""
+    if table.tournament is None or blinds_off(table) or POKER_RESTORE_ABSENT_TIMEOUT <= 0:
+        return
+    for p in table.players:
+        if not p.is_bot and p.status == PlayerStatus.DISCONNECTED:
+            schedule_absent_removal(p.id, p.nickname, POKER_RESTORE_ABSENT_TIMEOUT, {table.id})
+
+
 def mark_offline_humans(table) -> None:
     """Before dealing: a human with no live session is DISCONNECTED (not dealt in), whatever status the last hand
-    left them with. Players who went offline while folded or all-in keep that status until here."""
-    online = {info.get('player_id') for info in player_sessions.values() if isinstance(info, dict)}
+    left them with. Players who went offline while folded or all-in keep that status until here.
+    In blind-off mode the engine deals DISCONNECTED players in anyway and acts for them (Table.deal_in_absent)."""
+    table.deal_in_absent = blinds_off(table)
+    online = online_player_ids()
     for p in table.players:
         if not p.is_bot and p.id not in online and p.status not in (PlayerStatus.BROKE, PlayerStatus.DISCONNECTED):
             p.status = PlayerStatus.DISCONNECTED
@@ -355,7 +464,7 @@ def process_bot_actions(table_id: str):
             if (result and result.get('hand_complete')) or not table or table.game_stage == GameStage.FINISHED:
                 return result
             current = table.get_current_player()
-            if not (current and current.is_bot):
+            if not (current and table.acts_automatically(current)):
                 return result
 
 
@@ -1122,56 +1231,6 @@ def handle_disconnect():
                 'active_tables': active_tables
             })
             
-            # 设置30秒后移除玩家（如果没有重新连接）
-            def remove_player_delayed():
-                import time
-                time.sleep(30)
-                
-                # 检查玩家是否重新连接
-                reconnected = False
-                for sid, session in player_sessions.items():
-                    if session['player_id'] == player_id:
-                        reconnected = True
-                        break
-                
-                if not reconnected:
-                    print(f"30秒后移除未重连的玩家 {nickname}")
-                    
-                    # 从所有房间中移除玩家
-                    tables_to_check = []
-                    for table_id, table in list(tables.items()):
-                        with table_lock(table_id):
-                            players_to_remove = [p for p in table.players if p.id == player_id]
-                            for player in players_to_remove:
-                                # all-in: still owed a share of the pot. handle_hand_end removes them once the
-                                # hand is settled (no time limit, and no thread waiting on a stalled table)
-                                if hand_unsettled(table) and player.status == PlayerStatus.ALL_IN:
-                                    pending_departures.setdefault(table_id, set()).add(player.id)
-                                    continue
-                                table.remove_player(player.id)
-                                db.leave_table(table_id, player.id)  # 从数据库移除
-                                socketio.emit('player_left', {
-                                    'nickname': player.nickname,
-                                    'remaining_players': len(table.players)
-                                }, room=table_id)
-                                tables_to_check.append(table_id)
-                    
-                    # 检查并清理空房间
-                    for table_id in set(tables_to_check):
-                        if not check_and_cleanup_table(table_id):
-                            try:
-                                after_player_departure(table_id)
-                            except Exception as e:
-                                print(f"❌ 断线移除后处理失败: {e}")
-                        
-                    # 再次广播更新统计信息
-                    online_players = len(player_sessions)
-                    active_tables = len(tables)
-                    socketio.emit('stats_update', {
-                        'online_players': online_players,
-                        'active_tables': active_tables
-                    })
-            
             # 玩家断线：标记为断线状态，不移除玩家（30秒内可重连，页面跳转/刷新场景）
             for table_id, table in list(tables.items()):
                 with table_lock(table_id):
@@ -1182,6 +1241,11 @@ def handle_disconnect():
                             # before the next hand is dealt)
                             keep = table.hand_in_progress() and player.status in (PlayerStatus.FOLDED,
                                                                                   PlayerStatus.ALL_IN)
+                            if (blinds_off(table) and table.hand_in_progress()
+                                    and player.status == PlayerStatus.PLAYING and player in table.hand_players):
+                                # blind-off: stays in this hand, checked/folded automatically when it is their turn
+                                table.away_ids = set(getattr(table, 'away_ids', ())) | {player.id}
+                                keep = True
                             if player.status != PlayerStatus.BROKE and not keep:
                                 player.status = PlayerStatus.DISCONNECTED
                                 print(f"玩家 {nickname} 在房间 {table.title} 标记为断线")
@@ -1189,7 +1253,12 @@ def handle_disconnect():
                             socketio.emit('table_updated', table.get_table_state(), room=table_id)
                             break
             
-            socketio.start_background_task(remove_player_delayed)
+            schedule_absent_removal(player_id, nickname, POKER_RECONNECT_GRACE)
+            for table_id, table in list(tables.items()):
+                # blind-off: if the absent player is the one to act now, act for them
+                if (blinds_off(table) and table.get_player(player_id) is not None
+                        and player_id in getattr(table, 'away_ids', ())):
+                    socketio.start_background_task(process_bot_actions, table_id)
             
             print(f"玩家 {nickname} 断线，会话已清理，等待重连...")
     except Exception as e:
@@ -1647,10 +1716,9 @@ def handle_join_table(data):
             # 标记是否处于下一轮投票阶段（一局结束后刷新页面也能恢复投票按钮）
             table_state['next_round_voting'] = (table.game_stage == GameStage.FINISHED)
             if table_state['next_round_voting']:
-                human_players = [p for p in table.players if not p.is_bot]
                 votes = next_round_votes.get(table_id, {})
                 table_state['next_round_votes'] = len(votes)
-                table_state['next_round_required'] = len(human_players)
+                table_state['next_round_required'] = len(vote_voters(table))
                 table_state['next_round_i_voted'] = player_id in votes
 
             emit('table_joined', {
@@ -1661,6 +1729,7 @@ def handle_join_table(data):
             })
             
             # 恢复断线玩家的状态（页面跳转/刷新后的重连）
+            back_online(table, player_id)
             table_player = table.get_player(player_id)
             if table_player and table_player.status == PlayerStatus.DISCONNECTED:
                 if table_player.chips > 0:
@@ -2410,9 +2479,9 @@ def handle_vote_next_round(data):
                 next_round_votes[table_id][p.id] = True
                 print(f"机器人 {p.nickname} 自动投票开始下一轮")
         
-        # 检查是否所有人类玩家都投票了
+        # 检查是否所有人类玩家都投票了（blind-off 锦标赛中离线玩家不计）
         all_voted = True
-        human_players = [p for p in table.players if not p.is_bot]
+        human_players = vote_voters(table)
         print(f"🗳️ 投票检查: 人类玩家数={len(human_players)}, 当前投票数={len(next_round_votes[table_id])}")
         
         for p in human_players:  # 只检查人类玩家
@@ -2729,15 +2798,19 @@ def handle_hand_end(table_id, winner, showdown_info):
             return
         
         # 提示开始下一轮投票
-        human_players = [p for p in table.players if not p.is_bot]
-        if len(human_players) > 0:
+        voters = vote_voters(table)
+        if voters:
             socketio.emit('show_next_round_vote', {
                 'message': '准备开始下一轮？',
-                'required_votes': len(human_players)
+                'required_votes': len(voters)
             }, room=table_id)
-        else:
+        elif not any(not p.is_bot for p in table.players):
             # 如果只有机器人，自动开始下一轮
             socketio.start_background_task(start_next_round, table_id)
+        else:
+            # blind-off tournament with every human offline: wait for one to come back (a returning player
+            # sees the vote) rather than play the tournament out with nobody there
+            print(f"⏸️ 房间 {table.title}: 没有在线的真人，等待有人回来再发下一手")
         
     except Exception as e:
         print(f"处理手牌结束错误: {e}")
