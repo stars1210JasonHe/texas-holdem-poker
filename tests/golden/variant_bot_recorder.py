@@ -1,6 +1,6 @@
 """Seeded bot-run recorder for any variant (used by tests/test_bot_sanity_variants.py).
 
-NOT the NLHE golden master: that is tests/golden_master.py + tests/golden/nlhe_baseline.jsonl (Euler, Phase 1).
+NOT the NLHE golden master: that is tests/golden_master.py + tests/golden/nlhe_baseline.jsonl (Phase 1).
 This recorder was used once as gate (b) before Phase 1 existed: a 500-hand NLHE run recorded on ffdf949 replayed
 byte-identically on the variant refactor (sha256 c1783dd1..., commit 51819cb); that baseline was retired when
 merge-fork brought the official one.

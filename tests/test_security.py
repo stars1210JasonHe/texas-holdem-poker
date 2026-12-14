@@ -1,4 +1,4 @@
-"""Security regressions (plan v0.2, Gate 0 / Socrates M4).
+"""Security regressions (review item M4).
 
 1. A player's table state never contains another player's hole cards.
 2. An action from a player whose turn it is not is rejected.

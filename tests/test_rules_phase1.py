@@ -1,6 +1,6 @@
 """Phase 1 rules regressions: action order after a bet/raise, and bot equity that compares kickers.
 
-Expected equities come from PokerKit (Socrates, 2026-12-13, 20 000 boards, seed 1, tie counted half):
+Expected equities come from PokerKit (2026-12-13, 20 000 boards, seed 1, tie counted half):
 AsAh vs 2c2d 0.8131 · AsKh vs AdQc 0.7413 · AsKh vs AdKc 0.4995 (control: almost always a tie).
 """
 import contextlib, io, random
