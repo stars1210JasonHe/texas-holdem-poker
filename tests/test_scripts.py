@@ -14,7 +14,7 @@ MIN_PASS = {
     'test_bot_games.py': 1,
     'test_bot_strategy.py': 15,
     'test_equity.py': 8,
-    'test_game_over.py': 6,
+    'test_game_over.py': 7,
     'test_table_rules.py': 26,
 }
 
