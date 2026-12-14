@@ -160,6 +160,7 @@ class Table:
         self.last_raise_size = self.min_raise
         self.hand_number += 1
         self.game_stage = GameStage.PRE_FLOP  # 明确设置为PRE_FLOP阶段
+        self.last_actor_id = None
         self.hand_players = active_players
 
         self.deck.reset()
@@ -333,6 +334,7 @@ class Table:
 
         def done(act, added, desc):
             player.has_acted = True
+            self.last_actor_id = player.id  # action continues clockwise from here
             # 通知其他机器人，用于对手建模（盲注不经过这里，不会计入主动入池）
             for other in self.players:
                 if isinstance(other, Bot) and other is not player:
@@ -836,6 +838,13 @@ class Table:
             # 翻牌后：庄家下一位先行动
             start = (dealer_idx + 1) % n
 
+        # 有人已在本街行动过：行动权按顺时针交给他之后第一位仍需行动的玩家
+        # （此前每次都从本街首位重新扫描，加注后会把行动权交给更早的座位）
+        last_id = getattr(self, 'last_actor_id', None)
+        last_idx = next((i for i, p in enumerate(order) if p.id == last_id), None) if last_id else None
+        if last_idx is not None:
+            start = (last_idx + 1) % n
+
         for i in range(n):
             player = order[(start + i) % n]
             if player not in can_act:
@@ -948,6 +957,7 @@ class Table:
         # 重置当前投注和玩家下注金额，以及行动状态（全下玩家的本轮投注也清零，总投入保留在 total_bet）
         self.current_bet = 0
         self.last_raise_size = self.min_bet()
+        self.last_actor_id = None  # 新的一条街：从该街的首位玩家开始
         for player in self.players:
             if player.status in (PlayerStatus.PLAYING, PlayerStatus.ALL_IN):
                 player.current_bet = 0
