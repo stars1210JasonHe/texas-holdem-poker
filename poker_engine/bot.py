@@ -399,13 +399,13 @@ class Bot(Player):
         """The preflop situation, or None when it is not a blinds-structure NLHE preflop decision."""
         if game_state.get('community_cards') or game_state.get('stage', 'pre_flop') != 'pre_flop':
             return None
-        if game_state.get('game_mode', 'blinds') != 'blinds' or len(self.hole_cards) != 2:
+        if game_state.get('game_mode', 'blinds') != 'blinds' or len(self.hole_cards) != self.variant.hole_cards:
             return None
         bb, sb = game_state.get('big_blind', 0), game_state.get('small_blind')
         if not bb or sb is None or 2 * sb != bb:
             return None
         players = game_state.get('hand_players') or [p for p in game_state.get('all_players', [])
-                                                     if len(p.hole_cards) == 2]
+                                                     if len(p.hole_cards) == self.variant.hole_cards]
         players = [p for p in players if p.status in (PlayerStatus.PLAYING, PlayerStatus.ALL_IN, PlayerStatus.FOLDED)]
         if self not in players:
             return None
