@@ -137,5 +137,5 @@ def test_table_state_tells_the_client_the_variant():
     t, _ = make(3)
     v = t.get_table_state()['variant']
     assert v['name'] == 'short_deck' and v['hole_cards'] == 2 and v['min_rank'] == 6 and v['deck_size'] == 36
-    tracking = t.get_card_tracking_info()['remaining_cards']
-    assert tracking['total_remaining'] == 36 and '2' not in tracking['ranks'] and tracking['suits']['hearts'] == 9
+    ranks = sorted(t.variant.ranks)          # the 36-card deck itself (was read through the removed card tracker)
+    assert len(ranks) == 9 and ranks[0] == 6 and 2 not in ranks and t.variant.deck_size == 4 * len(ranks) == 36

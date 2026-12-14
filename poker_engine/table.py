@@ -80,7 +80,6 @@ class Table:
         self.current_player_position = 0
         
         self.enable_win_probability = True
-        self.enable_card_tracking = True
         
         self.created_at = time.time()
         self.last_activity = time.time()
@@ -893,43 +892,6 @@ class Table:
             'win': round(result['win'], 3),
             'tie': round(result['tie'], 3),
             'lose': round(result['lose'], 3)
-        }
-    
-    def get_card_tracking_info(self) -> Dict:
-        """获取记牌信息"""
-        if not self.enable_card_tracking:
-            return {}
-        
-        # 统计已知的牌
-        known_cards = []
-        known_cards.extend(self.community_cards)
-        
-        # 统计每种花色和点数的剩余数量
-        suits = ['hearts', 'diamonds', 'clubs', 'spades']
-        rank_symbols = {2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9',
-                        10: '10', 11: 'J', 12: 'Q', 13: 'K', 14: 'A'}
-        ranks = [rank_symbols[r] for r in sorted(self.variant.ranks)]
-
-        remaining_cards = {
-            'suits': {suit: len(ranks) for suit in suits},
-            'ranks': {rank: 4 for rank in ranks},
-            'total_remaining': self.variant.deck_size - len(known_cards)
-        }
-        
-        # 减去已知的牌
-        for card in known_cards:
-            card_dict = card.to_dict()
-            suit = card_dict['suit']
-            rank = card_dict['rank']
-            
-            if suit in remaining_cards['suits']:
-                remaining_cards['suits'][suit] -= 1
-            if rank in remaining_cards['ranks']:
-                remaining_cards['ranks'][rank] -= 1
-        
-        return {
-            'known_cards': [card.to_dict() for card in known_cards],
-            'remaining_cards': remaining_cards
         }
     
     def get_current_player(self) -> Optional[Player]:

@@ -1369,41 +1369,6 @@ def get_player_showdown_history(player_id):
         }), 500
 
 
-@app.route('/api/card_tracking', methods=['POST'])
-@auth.require_user(db)
-@locked_table(_json_table_id)
-def api_card_tracking():
-    """记牌助手API，仅有权限账号可用（玩家 = 本会话的用户）"""
-    try:
-        data = _json_body()
-        table_id = data.get('table_id')
-        denied = _own_id_or_403(data.get('player_id'))
-        if denied:
-            return denied
-        player_id = auth.current_user(db)['id']
-        if not table_id:
-            return jsonify({'success': False, 'message': '参数缺失'}), 400
-
-        # 校验玩家是否有权限
-        player_data = db.get_user(player_id)
-        if not player_data or not player_data.get('has_helper', 0):
-            return jsonify({'success': False, 'message': '无权限访问此功能'}), 403
-
-        # 获取内存中的Table对象
-        table = tables.get(table_id)
-        if not table:
-            # 尝试从数据库恢复（略），这里只查内存
-            return jsonify({'success': False, 'message': '房间不存在'}), 404
-        if not is_bot_practice(table):
-            return jsonify({'success': False, 'message': '多名真人玩家同桌，辅助功能已关闭'}), 403
-
-        info = table.get_card_tracking_info()
-        return jsonify({'success': True, 'data': info})
-    except Exception as e:
-        print(f"记牌助手API异常: {e}")
-        return jsonify({'success': False, 'message': '服务器错误'}), 500
-
-
 @app.route('/api/win_probability', methods=['POST'])
 @auth.require_user(db)
 @locked_table(_json_table_id)
@@ -1606,8 +1571,7 @@ def handle_register_player(data):
             'success': True,
             'nickname': nickname,
             'player_id': player_data['id'],
-            'chips': player_data.get('chips', 1000),
-            'has_helper': player_data.get('has_helper', 0)
+            'chips': player_data.get('chips', 1000)
         })
         
         # 广播更新统计信息
@@ -1921,7 +1885,6 @@ def handle_join_table(data):
             return
         player = Player(player_id, nickname, table.initial_chips)
         players[player_id] = player
-        player_sessions[session_id]['has_helper'] = player_data.get('has_helper', 0)
         
         # 检查玩家是否已在房间中（重连情况）
         db_players = db.get_table_players(table_id)

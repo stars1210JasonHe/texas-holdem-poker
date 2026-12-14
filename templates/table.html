@@ -391,45 +391,6 @@
             actions.appendChild(btn);
         }
 
-        // 检查是否 test 账号，显示记牌助手按钮
-        if (currentPlayer && currentPlayer.nickname === 'test') {
-            const btnHelper = document.createElement('button');
-            btnHelper.id = 'cardHelperBtn';
-            btnHelper.textContent = '记牌助手';
-            btnHelper.className = 'bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-4 rounded-lg ml-2';
-            btnHelper.onclick = function() {
-                btnHelper.disabled = true;
-                btnHelper.textContent = '加载中...';
-                fetch('/api/card_tracking', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ table_id: tableId, player_id: myPlayerId })
-                })
-                .then(r => r.json())
-                .then(res => {
-                    btnHelper.disabled = false;
-                    btnHelper.textContent = '记牌助手';
-                    if (res.success && res.data) {
-                        const known = res.data.known_cards.map(c => `${c.rank}${c.suit}`).join(' ');
-                        const remain = res.data.remaining_cards;
-                        let remainStr = '';
-                        if (remain) {
-                            remainStr = `\n剩余牌数: ${remain.total_remaining}\n花色: ${Object.entries(remain.suits).map(([s, n]) => `${s}:${n}`).join(' ')}\n点数: ${Object.entries(remain.ranks).map(([r, n]) => `${r}:${n}`).join(' ')}`;
-                        }
-                        alert(`已知牌: ${known || '无'}${remainStr}`);
-                    } else {
-                        alert(res.message || '无法获取记牌信息');
-                    }
-                })
-                .catch(() => {
-                    btnHelper.disabled = false;
-                    btnHelper.textContent = '记牌助手';
-                    alert('网络错误');
-                });
-            };
-            const actions = document.getElementById('tableActions') || document.body;
-            actions.appendChild(btnHelper);
-        }
     });
 
     function initEventListeners() {

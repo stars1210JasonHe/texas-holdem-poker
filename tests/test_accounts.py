@@ -59,10 +59,8 @@ def test_a_free_guest_name_can_be_used_again():
 def test_per_player_apis_take_the_player_from_the_session():
     out = scenario('per_player_api')
     assert out['wp_anon_no_csrf'] == 403, out
-    assert out['wp_anon'] == 401 and out['ct_anon'] == 401, out                     # no session
-    assert out['wp_other_session'] == 403 and out['ct_other_session'] == 403, out   # someone else's session
-    assert out['ct_own_no_helper'] == 403 and out['ct_own_helper'] == 200, out      # own session: the helper flag
-    assert out['ct_other_session_helper_owner'] == 403, out
+    assert out['wp_anon'] == 401, out                                               # no session
+    assert out['wp_other_session'] == 403, out                                      # someone else's session
     assert out['wp_own'] == 200 and out['wp_own_no_id'] == 200, out
     for name in ('player_showdown_summary', 'player_showdown_history'):
         assert out[f'{name}_anon'] == 401, out
@@ -140,3 +138,13 @@ def test_socket_origins(setting, foreign, listed):
     assert out['no_origin'] == 200 and out['same_origin'] == 200, out        # control: the handshake itself works
     assert (out['foreign_origin'] == 200) == foreign, out
     assert (out['listed_origin'] == 200) == listed, out
+
+
+def test_card_tracking_helper_is_removed():
+    """Dead since the original: the button showed only for the nickname 'test', the endpoint read a has_helper column
+    no schema has. Removed (the hand-analysis panel covers board cards / remaining counts in bot practice)."""
+    out = scenario('card_tracking_removed')
+    assert out['endpoint'] == 404, out
+    assert out['control_endpoint'] != 404, out                                       # control: a live endpoint
+    assert set(out['pages'].values()) == {200} and out['pages_with_button'] == [], out
+    assert out['pages_with_control'] == [f for f in out['pages'] if f.startswith('/table/')], out  # control

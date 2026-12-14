@@ -138,16 +138,17 @@ try:
                 out[f'{name}_anon'] = web().get(f'/api/{name}/{alice}').status_code
                 out[f'{name}_other'] = cb.get(f'/api/{name}/{alice}').status_code
                 out[f'{name}_own'] = ca.get(f'/api/{name}/{alice}').status_code
-            out['ct_anon'] = post(web(), '/api/card_tracking', body)[0]
-            out['ct_other_session'] = post(cb, '/api/card_tracking', body)[0]
-            out['ct_own_no_helper'] = post(ca, '/api/card_tracking', body)[0]
-            # the schema has no has_helper column (no user ever has it); grant it the way a row with it would read
-            real_get_user = A.db.get_user
-            A.db.get_user = lambda uid: (dict(real_get_user(uid) or {}, has_helper=1) if uid == alice
-                                         else real_get_user(uid))
-            out['ct_own_helper'] = post(ca, '/api/card_tracking', body)[0]
-            out['ct_other_session_helper_owner'] = post(cb, '/api/card_tracking', body)[0]
-            A.db.get_user = real_get_user
+
+        elif SCENARIO == 'card_tracking_removed':
+            # the card-tracking helper is gone: no endpoint, no button on any page (a seated player's table page too)
+            ca, sa, alice = guest('Alice')
+            tid = room_with_bot(ca, sa)
+            out['endpoint'] = post(ca, '/api/card_tracking', {'table_id': tid})[0]
+            out['control_endpoint'] = post(ca, '/api/win_probability', {'table_id': tid})[0]
+            pages = {p: ca.get(p) for p in ('/', '/lobby', f'/table/{tid}')}
+            out['pages'] = {p: r.status_code for p, r in pages.items()}
+            out['pages_with_button'] = [p for p, r in pages.items() if 'cardHelperBtn' in r.get_data(as_text=True)]
+            out['pages_with_control'] = [p for p, r in pages.items() if 'startHandBtn' in r.get_data(as_text=True)]
 
         elif SCENARIO == 'account':
             c1 = web()

@@ -43,7 +43,6 @@ A full-featured, experience-rich online multiplayer Texas Hold'em poker game wit
 
 #### 🧠 智能辅助
 - **📊 实时胜率计算** - 蒙特卡洛模拟计算当前手牌胜率
-- **🃏 记牌助手** - 跟踪已出现牌面，显示剩余牌组信息
 - **📈 数据分析** - 详细的游戏统计和历史记录
 - **🎯 决策建议** - 基于概率的最优决策提示
 - **👀 观察者模式** - 零筹码玩家可继续观察游戏
@@ -221,6 +220,7 @@ python manage.py reset-password 昵称    # 清除密码、结束它的所有登
 
 - **游客昵称不受保护**：昵称空闲时，谁输入它，谁就用它的筹码（见上面「账号与服务器设置」）。要保护就注册账号。
 - **登录限流在内存里**：重启后清零；在反向代理后面时，限流按代理的地址算。
+- **记牌助手已移除**：原版只对昵称 `test` 显示按钮，且依赖数据库里从未存在的 `has_helper` 列，实际对所有人都不可用。人机练习里的手牌分析面板已显示公共牌与剩余牌数；如需要，会作为分析面板的选项回来。
 
 ### 📞 联系方式
 
@@ -253,7 +253,6 @@ This is a web-based real-time multiplayer Texas Hold'em poker game platform that
 
 #### 🧠 Intelligent Assistance
 - **📊 Real-time Win Rate Calculation** - Monte Carlo simulation for current hand win probability
-- **🃏 Card Tracking Assistant** - Track revealed cards and display remaining deck information
 - **📈 Data Analysis** - Detailed game statistics and historical records
 - **🎯 Decision Suggestions** - Optimal decision tips based on probability
 - **👀 Observer Mode** - Zero-chip players can continue observing the game
@@ -485,6 +484,9 @@ server {
   and server settings"). Register an account to protect a name.
 - **Login rate limits live in memory**: they reset on a restart, and behind a reverse proxy they count the proxy's
   address.
+- **The card-tracking assistant is removed**: the original showed its button only for the nickname `test` and read a
+  `has_helper` database column that never existed, so it worked for nobody. The hand-analysis panel in bot practice
+  already shows the board and the remaining counts; a card tracker may return as an option of that panel.
 
 ### 🤝 Contributing
 
