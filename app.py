@@ -80,6 +80,7 @@ def default_error_handler(e):
 tables: Dict[str, Table] = {}
 players: Dict[str, Player] = {}
 player_sessions: Dict[str, str] = {}  # session_id -> player_id
+MAX_CHIPS = 1_000_000_000   # upper bound for initial stacks and blinds
 session_tables: Dict[str, str] = {}   # session_id -> table_id
 
 # 游戏日志状态管理
@@ -813,6 +814,7 @@ def get_player_showdown_history(player_id):
     try:
         from game_logger import game_logger
         limit = request.args.get('limit', 10, type=int)
+        limit = max(1, min(limit or 10, 100))   # negative = unlimited in SQLite
         limit = min(limit, 50)  # 最多50条记录
         
         with game_logger.get_connection() as conn:
@@ -1189,6 +1191,10 @@ def handle_create_table(data):
 
         if small_blind <= 0 or big_blind <= small_blind or max_players < 2 or max_players > 9:
             emit('error', {'message': '游戏参数无效'})
+            return
+        # bounded so stacks fit SQLite's INTEGER: a huge value made the end-of-hand checkpoint fail and hung the table
+        if not big_blind <= initial_chips <= MAX_CHIPS or big_blind > MAX_CHIPS:
+            emit('error', {'message': f'初始筹码需在大盲注与 {MAX_CHIPS} 之间'})
             return
         
         # 生成房间ID
@@ -2565,6 +2571,7 @@ def api_game_history():
     """获取游戏历史记录"""
     table_id = request.args.get('table_id')
     limit = request.args.get('limit', 10, type=int)
+    limit = max(1, min(limit or 10, 100))   # negative = unlimited in SQLite
     
     if not table_id:
         return jsonify({'success': False, 'message': '缺少table_id参数'}), 400
