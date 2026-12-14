@@ -909,6 +909,10 @@ def api_win_probability():
             return jsonify({'success': False, 'message': '房间不存在'}), 404
         if not is_bot_practice(table):
             return jsonify({'success': False, 'message': '多名真人玩家同桌，辅助功能已关闭'}), 403
+        # only a human seated here: a bot's id would return the equity of the bot's real hole cards
+        target = table.get_player(player_id)
+        if target is None or target.is_bot:
+            return jsonify({'success': False, 'message': '无权限访问此功能'}), 403
 
         result = table.calculate_win_probability(player_id)
         if not result:
