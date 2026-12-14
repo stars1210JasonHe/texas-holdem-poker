@@ -791,7 +791,9 @@ class Table:
                     player.has_acted = True
                     
                     # 每个机器人决策间隔1秒（与主循环一致）
-                    time.sleep(1.0)
+                    # through the app's hook as in the main loop, so the table lock is not held while sleeping
+                    # (table_locks rule 3)
+                    (getattr(self, 'sleep_unlocked', None) or time.sleep)(1.0)
                     # 调用外部回调逐步广播桌面状态
                     if self.on_bot_action:
                         try:
