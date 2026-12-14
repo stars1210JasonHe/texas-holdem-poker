@@ -59,7 +59,7 @@ def recompute(seat_order, dealer, contrib, folded, holes, board):
     return gain, pots, odd
 
 
-def run(total_hands=500, base_seed=91214, max_hands=3000):
+def run(total_hands=500, base_seed=91214, max_hands=3000, game_mode='blinds'):
     """Plays at least total_hands; keeps going (up to max_hands) until every coverage counter is >= 1."""
     time.sleep = lambda s: None
     from poker_engine.table import Table, GameStage
@@ -88,7 +88,7 @@ def run(total_hands=500, base_seed=91214, max_hands=3000):
             random.seed(base_seed + g)
             g += 1
             sb = random.choice([1, 5, 10])
-            t = Table('t', 't', sb, sb * 2, 9, 1000)
+            t = Table('t', 't', sb, sb * 2, 9, 1000, game_mode=game_mode)
             bots = [Bot(f'b{i}', f'B{i}', 1000, random.choice(levels)) for i in range(random.randint(2, 6))]
             with contextlib.redirect_stdout(io.StringIO()):
                 for b in bots:
@@ -144,7 +144,7 @@ def run(total_hands=500, base_seed=91214, max_hands=3000):
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     n = int(sys.argv[sys.argv.index('--hands') + 1]) if '--hands' in sys.argv else 500
-    res = run(n)
+    res = run(n, game_mode=sys.argv[sys.argv.index('--game-mode') + 1] if '--game-mode' in sys.argv else 'blinds')
     ok = not res['errors'] and res['hands'] >= n and all(v >= 1 for v in res['coverage'].values())
     print(json.dumps(res, ensure_ascii=False)[:4000])
     print('GATE1', 'PASS' if ok else 'FAIL')

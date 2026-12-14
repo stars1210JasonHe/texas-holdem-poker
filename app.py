@@ -493,6 +493,8 @@ def get_tables():
                     big_blind=table_data['big_blind'],
                     max_players=table_data['max_players'],
                     initial_chips=table_data['initial_chips'],
+                    game_mode=table_data.get('game_mode') or 'blinds',
+                    ante_percentage=table_data.get('ante_percentage') or 0.02,
                     variant=Variant.by_name(table_data.get('variant') or 'nlhe')
                 )
                 tables[table_id] = table
@@ -1018,6 +1020,21 @@ def handle_create_table(data):
         except ValueError:
             emit('error', {'message': '未知的玩法'})
             return
+        # 盲注 / 按比例下注（此前这里没有读取 game_mode，选「按比例下注」的房间实际按盲注进行）
+        game_mode = data.get('game_mode', 'blinds')
+        if game_mode not in ('blinds', 'ante'):
+            emit('error', {'message': '未知的游戏模式'})
+            return
+        if game_mode == 'ante' and variant.name != 'nlhe':
+            emit('error', {'message': '按比例下注只支持德州扑克'})
+            return
+        try:
+            ante_percentage = float(data.get('ante_percentage', 0.02))
+        except (TypeError, ValueError):
+            ante_percentage = -1
+        if game_mode == 'ante' and not 0 < ante_percentage <= 0.5:
+            emit('error', {'message': '按比例下注的比例无效'})
+            return
         tournament = None
         if data.get('tournament'):
             # 单桌锦标赛：固定起始筹码、按手数升盲；只用盲注结构，不能与按比例下注(ante)组合
@@ -1069,6 +1086,8 @@ def handle_create_table(data):
                 big_blind=big_blind,
                 max_players=max_players,
                 initial_chips=initial_chips,
+                game_mode=game_mode,
+                ante_percentage=ante_percentage,
                 variant=variant.name
             )
             if db_table_id:
@@ -1086,6 +1105,8 @@ def handle_create_table(data):
             big_blind=big_blind,
             max_players=max_players,
             initial_chips=initial_chips,
+            game_mode=game_mode,
+            ante_percentage=ante_percentage,
             variant=variant,
             tournament=tournament
         )
@@ -1249,6 +1270,8 @@ def handle_join_table(data):
                 big_blind=db_table['big_blind'],
                 max_players=db_table['max_players'],
                 initial_chips=db_table['initial_chips'],
+                game_mode=db_table.get('game_mode') or 'blinds',
+                ante_percentage=db_table.get('ante_percentage') or 0.02,
                 variant=Variant.by_name(db_table.get('variant') or 'nlhe')
             )
             tables[table_id] = table
