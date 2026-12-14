@@ -152,7 +152,11 @@ class Table:
             # a hand still being played must be finished first: starting over would drop the pot (chips vanish)
             return False
         ordered = self._seat_order()
-        active_players = [p for p in ordered if p.status != PlayerStatus.DISCONNECTED and p.chips > 0]
+        # deal_in_absent (set by the app for a tournament in blind-off mode): a disconnected player with chips is
+        # dealt in too, posts blinds, and is checked/folded automatically (away_ids) until they come back
+        deal_absent = getattr(self, 'deal_in_absent', False)
+        active_players = [p for p in ordered
+                          if (p.status != PlayerStatus.DISCONNECTED or deal_absent) and p.chips > 0]
         if len(active_players) < 2:
             return False
         if self.tournament is not None:
@@ -174,6 +178,8 @@ class Table:
                               if ordered[(start + i) % len(ordered)] in active_players)
         self.dealer_id = dealer.id
         self.dealer_position = active_players.index(dealer)
+
+        self.away_ids = {p.id for p in active_players if p.status == PlayerStatus.DISCONNECTED}
 
         # 重置游戏状态
         self.community_cards = []
@@ -532,6 +538,11 @@ class Table:
             'all_players': self.players  # 德州扑克之神可以看到所有玩家的底牌
         }
     
+    def acts_automatically(self, player) -> bool:
+        """A bot, or an absent player dealt in under blind-off (see start_new_hand)."""
+        from .bot import Bot
+        return isinstance(player, Bot) or player.id in getattr(self, 'away_ids', ())
+
     def process_bot_actions(self):
         """处理机器人动作 - 持续处理直到轮到人类玩家或游戏结束"""
         from .bot import Bot
@@ -583,6 +594,26 @@ class Table:
                         break
                     continue
             
+            # an absent player dealt in (blind-off): check when free, else fold; no thinking delay
+            if not isinstance(current_player, Bot) and current_player.id in getattr(self, 'away_ids', ()):
+                to_call = self.current_bet - current_player.current_bet
+                act = PlayerAction.CHECK if to_call <= 0 else PlayerAction.FOLD
+                executed = self._execute_action(current_player, act, 0, strict=False)
+                if not executed['success'] and current_player.status == PlayerStatus.PLAYING:
+                    current_player.fold()
+                current_player.has_acted = True
+                consecutive_no_action = 0
+                print(f"💤 {current_player.nickname} 离线，自动{'过牌' if act == PlayerAction.CHECK else '弃牌'}")
+                if self.on_bot_action:
+                    try:
+                        self.on_bot_action(current_player)
+                    except Exception as e:
+                        print(f"⚠️ 自动行动回调失败: {e}")
+                flow_result = self.process_game_flow()
+                if flow_result['hand_complete']:
+                    return flow_result
+                continue
+
             # 如果轮到人类玩家，停止处理
             if not isinstance(current_player, Bot):
                 print(f"轮到人类玩家 {current_player.nickname} 行动，停止机器人处理")
