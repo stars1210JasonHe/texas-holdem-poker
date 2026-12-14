@@ -347,12 +347,9 @@ class PokerDatabase:
                     '机器人', '电脑', 'AI', 'CPU'
                 ]
                 
-                # 如果数据库中已经标记为机器人，优先使用数据库标记
-                if player_dict['is_bot']:
-                    is_bot = True
-                else:
-                    # 否则根据昵称判断
-                    is_bot = any(keyword in nickname for keyword in bot_keywords)
+                # Only the stored flag decides (every bot insert sets is_bot = 1). Guessing from the nickname turned
+                # humans called e.g. "AIden" or "高手小王" into bots when a table was restored.
+                is_bot = bool(player_dict['is_bot'])
                 
                 player_dict['nickname'] = nickname
                 player_dict['is_bot'] = is_bot
@@ -410,7 +407,7 @@ class PokerDatabase:
                             '机器人', '电脑', 'AI', 'CPU'
                         ]
                         
-                        is_bot = player_record['is_bot'] or any(keyword in nickname for keyword in bot_keywords)
+                        is_bot = bool(player_record['is_bot'])   # stored flag only, see get_table_players
                         
                         if not is_bot:
                             human_players += 1
