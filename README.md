@@ -191,6 +191,12 @@ table-music.mp3    # 游戏桌音乐
 action-music.mp3   # 紧张时刻音乐
 ```
 
+### ⚠️ 已知限制
+
+- **身份只靠昵称**：没有账号密码。用一个在线玩家的昵称登录会接管他的会话。适合朋友之间或局域网里玩，不适合公开部署后让陌生人进。
+- **重启后长时间不回来的真人**：服务器重启后真人以「断线」状态恢复，不发牌也不淘汰，但没有超时移除。如果他和另一名玩家是最后两个有筹码的人，锦标赛会停住。
+- **多线程模式**（`POKER_ASYNC_MODE=threading`）下，同一玩家同时发出两个行动可能都通过轮次检查。默认的 eventlet 模式不受影响。
+
 ### 📞 联系方式
 
 - **项目主页**: [GitHub Repository](https://github.com/stars1210JasonHe/texas-holdem-poker)
@@ -418,6 +424,16 @@ server {
     }
 }
 ```
+
+### ⚠️ Known limitations
+
+- **Identity is the nickname only**: there are no accounts or passwords. Logging in with an online player's
+  nickname takes over their session. Fine among friends or on a LAN; not for a public server open to strangers.
+- **Humans who never return after a restart**: after a server restart humans come back as disconnected (not dealt
+  in, not eliminated) with no timeout. If such a player and one other are the last two with chips, a tournament
+  stalls.
+- **Threading mode** (`POKER_ASYNC_MODE=threading`): two simultaneous actions from the same player can both pass
+  the turn check. The default eventlet mode is not affected.
 
 ### 🤝 Contributing
 
