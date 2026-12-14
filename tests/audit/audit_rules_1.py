@@ -287,7 +287,10 @@ for _ in range(30):
 settle(t)
 res = {p.nickname: p.chips for p in t.players}
 print("  A folded with quads; chips", res)
-check("folded player with the nuts has lost chips (not winner)", res["A"] < 1000, True)
+# A is the button and folds before posting anything, so A keeps exactly 1000 (the old proxy "A < 1000"
+# was a wrong expectation). The pot goes to C: board As Ac 9s 4h Jc, C AAJ98 beats B AAJ97.
+check("folded player with the nuts wins nothing; C wins B's blinds", (res["A"], res["B"], res["C"]), (1000, 980, 1020))
+check("CONTROL: folded A takes the pot (wrong)", (res["A"], res["B"], res["C"]) == (1030, 980, 990), True); fails -= 1
 
 print("--- 7. zero-chip players")
 t, ps = mk(3, names=["A", "B", "Z"], stacks=[1000, 1000, 0])

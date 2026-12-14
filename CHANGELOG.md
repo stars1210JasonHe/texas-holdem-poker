@@ -6,6 +6,25 @@ This file records the changes made in this fork relative to the upstream reposit
 
 ---
 
+## 2026-12-14 (stars1210JasonHe, merged back from the fork)
+
+The fork's changes above are merged into the original repository (a real merge; every commit keeps its author).
+
+### 修复 / Fixed
+- **加注后的行动顺序**：有人下注或加注后，行动权按顺时针交给下注者之后第一位仍需行动的玩家（此前每次从本街首位重新扫描，会把行动权交给更早的座位）。
+  **Action order after a bet or raise**: action now moves clockwise from the player who acted last (it used to restart from the street's first seat, giving the turn to an earlier seat).
+- `POKER_DEBUG` 默认关闭；`SECRET_KEY` 从环境变量读取，不再写死在代码里。
+  `POKER_DEBUG` defaults to off; `SECRET_KEY` comes from the environment instead of a hard-coded string.
+
+### 规则说明 / Rule choices
+- 平分底池的零头：从庄家左手第一位赢家开始，每人一枚。 Odd chips: one each, to the winners starting left of the button.
+- 庄家位：简化的移动庄家。庄家移到下一位有筹码的座位，其后两位有筹码的玩家交盲注。 Dead button: simplified moving button; the button moves to the next seat with chips and the next two live seats post the blinds.
+
+### 测试 / Tests
+- 测试失败时退出码非 0（此前只打印 FAIL），`pytest` 在独立进程中运行各测试脚本。 Failing checks now fail the run; `pytest` runs each check script in its own process.
+- 新增安全回归、行动顺序、机器人胜率（以 PokerKit 为参照）、NLHE 金样本（`tests/golden/`）以及带独立派彩复算的机器人对局门槛（`tests/gate1_bot_run.py`）。
+  Added security regressions, action-order tests, bot-equity tests against PokerKit, an NLHE golden master (`tests/golden/`) and a bot-run gate that recomputes every payout independently (`tests/gate1_bot_run.py`).
+
 ## 2026-10-27
 
 ### 修复 / Fixed
