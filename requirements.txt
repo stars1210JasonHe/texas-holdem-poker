@@ -1,5 +1,8 @@
 Flask==3.0.0
 Flask-SocketIO==5.3.6
-eventlet==0.33.3
+# eventlet 0.33.3 imports distutils, which Python 3.12 removed: the default (eventlet) mode cannot start there.
+# 0.41.4 measured on Python 3.13.5 (2026-12-14): real server + socket register, and tests/socket_race.py in eventlet mode.
+eventlet==0.33.3; python_version < "3.12"
+eventlet==0.41.4; python_version >= "3.12"
 python-socketio==5.10.0
 python-engineio>=4.8.0 
