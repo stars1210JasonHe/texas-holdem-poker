@@ -1,17 +1,18 @@
-"""Seeded bot-run recorder (golden master).
+"""Seeded bot-run recorder for any variant (used by tests/test_bot_sanity_variants.py).
 
-Plays N hands of bots-only poker with the global `random` seeded (the deck shuffles with card.py's global
-random, bots draw from it too) and writes one JSON line per hand: deck order after the shuffle, every
-action (requested and executed), pots, payouts and stacks after the hand. A re-run on an unchanged engine
-must produce a byte-identical file; that is what tests/test_golden_master.py asserts.
+NOT the NLHE golden master: that is tests/golden_master.py + tests/golden/nlhe_baseline.jsonl (Euler, Phase 1).
+This recorder was used once as gate (b) before Phase 1 existed: a 500-hand NLHE run recorded on ffdf949 replayed
+byte-identically on the variant refactor (sha256 c1783dd1..., commit 51819cb); that baseline was retired when
+merge-fork brought the official one.
+
+Plays N hands of bots-only poker with the global `random` seeded and writes one JSON line per hand: deck order
+after the shuffle, hole cards, every action (requested and executed), board, pots, payouts, stacks.
 
 Usage:
-  python tests/golden/record.py OUT.jsonl [--hands 500] [--seed 20261214] [--variant nlhe|short_deck]
+  python tests/golden/variant_bot_recorder.py OUT.jsonl [--hands 500] [--seed 20261214] [--variant nlhe|short_deck]
 
---variant is passed to Table only when it is not 'nlhe', so the recorder also runs on trees that predate
-the Variant code (that is how the NLHE baseline was recorded on ffdf949).
-Freeze = a hand not finished within MAX_ACTIONS actions; recorded as {"freeze": true} and counted.
-Run in a fresh process with PYTHONHASHSEED=0 (the test does this).
+--variant is passed to Table only when it is not 'nlhe'. Freeze = a hand not finished within MAX_ACTIONS actions;
+recorded as {"freeze": true}. Run in a fresh process with PYTHONHASHSEED=0.
 """
 import argparse
 import contextlib
