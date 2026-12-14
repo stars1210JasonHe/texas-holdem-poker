@@ -52,7 +52,7 @@ def act(clients, table):
 
 def run():
     a, b = A.socketio.test_client(A.app), A.socketio.test_client(A.app)
-    ida, idb = register(a, 'LeaveA_' + scenario), register(b, 'LeaveB_' + scenario)
+    ida, idb = register(a, 'LA_' + scenario), register(b, 'LB_' + scenario)   # nicknames are 1-20 chars
     req = {'title': 'leave room', 'max_players': 3, 'initial_chips': 500, 'game_mode': 'blinds',
            'tournament': True, 'hands_per_level': 10, 'small_blind': 10, 'big_blind': 20,
            'bots': {'beginner': 1} if scenario == 'with_bot' else {}}

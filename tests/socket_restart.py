@@ -154,10 +154,10 @@ def reload(mode, tid, nick):
 
 
 def corrupt():
-    c = A.socketio.test_client(A.app)
-    register(c, 'CorruptTester')
     ids = {}
     for name, extra in [('cash', {}), ('tour', {'tournament': True, 'hands_per_level': 2})]:
+        c = A.socketio.test_client(A.app)   # one creator per room: a player sits at one table at a time
+        register(c, 'Corrupt_' + name)
         with contextlib.redirect_stdout(io.StringIO()):
             c.emit('create_table', dict({'title': name, 'max_players': 3, 'initial_chips': STACK,
                                          'bots': {'beginner': 1}}, **extra))

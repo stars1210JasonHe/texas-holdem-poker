@@ -34,7 +34,7 @@ def test_departure_leaving_one_player_finishes_the_tournament(tmp_path_factory, 
     assert r['bust_ids'] == [b]
     # A is told, with the tournament standings
     go = r['game_over']
-    assert go and go.get('tournament') and go['champion'] == 'LeaveA_' + scenario
+    assert go and go.get('tournament') and go['champion'] == 'LA_' + scenario
     assert [s['place'] for s in go['standings']] == [1, 2]
     # the finished state is in the database checkpoint (survives a restart)
     assert r['db_state'] and r['db_state']['finished'] and r['db_state']['winner']['id'] == a
