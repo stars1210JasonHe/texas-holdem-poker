@@ -92,6 +92,97 @@ next_round_votes = {}  # {table_id: {player_id: True/False}}
 _bot_processing_locks: Dict[str, threading.Lock] = {}
 
 
+# ---- 牌桌检查点与重启恢复 / table checkpoint and reload after a server restart ----
+# Rule (README "Tournaments and server restarts"): at the end of every settled hand the seats' chips and, for a
+# tournament, Tournament.to_state() plus the dealer are written to the database in one transaction. A reloaded
+# room comes back in exactly that state; a hand cut off by the restart is void (it was never checkpointed).
+
+def tournament_state_json(tournament, dealer_id=None) -> Optional[str]:
+    if tournament is None:
+        return None
+    state = tournament.to_state()
+    state['dealer_id'] = dealer_id
+    return json.dumps(state, ensure_ascii=False)
+
+
+def checkpoint_table(table) -> None:
+    """Write the checkpoint. A failure is printed loudly and re-raised to the caller's handler."""
+    try:
+        db.save_table_checkpoint(table.id, [(p.id, p.chips) for p in table.players],
+                                 tournament_state_json(table.tournament, table.dealer_id))
+    except Exception as e:
+        print(f"❌ 牌桌检查点写入失败 / checkpoint failed for {table.id}: {e}")
+        raise
+
+
+def table_from_db_row(row: Dict) -> Table:
+    """Rebuild a room from its database row (lobby list / join after a restart). A tournament room comes back as a
+    tournament with its schedule, progress and every seat; raises if its stored state cannot be trusted."""
+    state = json.loads(row['tournament_state']) if row.get('tournament_state') else None
+    tournament = Tournament.from_state(state) if state is not None else None
+    table = Table(
+        table_id=row['id'],
+        title=row['title'],
+        small_blind=row['small_blind'],
+        big_blind=row['big_blind'],
+        max_players=row['max_players'],
+        initial_chips=row['initial_chips'],
+        game_mode=row.get('game_mode') or 'blinds',
+        ante_percentage=row.get('ante_percentage') or 0.02,
+        variant=Variant.by_name(row.get('variant') or 'nlhe'),
+        tournament=tournament
+    )
+    if tournament is not None:
+        _restore_tournament_seats(table, state)
+    return table
+
+
+def _restore_tournament_seats(table: Table, state: Dict) -> None:
+    """Seat everyone from the database with their checkpointed chips. Humans start DISCONNECTED (not dealt in
+    until they rejoin) rather than absent: an absent entrant would be recorded as eliminated at the next hand."""
+    from poker_engine.bot import Bot, BotLevel
+    for row in db.get_table_players(table.id):
+        chips = int(row['chips'])
+        if row.get('is_bot'):
+            try:
+                level = BotLevel[(row.get('bot_level') or 'beginner').upper()]
+            except KeyError:
+                level = BotLevel.BEGINNER
+            p = Bot(row['player_id'], row['nickname'], chips, level)
+            p.status = PlayerStatus.WAITING if chips > 0 else PlayerStatus.BROKE
+        else:
+            p = Player(row['player_id'], row['nickname'], chips)
+            p.status = PlayerStatus.DISCONNECTED if chips > 0 else PlayerStatus.BROKE
+        if not table.add_player_at_position(p, row['position']):
+            raise RuntimeError(f"reload {table.id}: seat {row['position']} taken twice")
+    t = table.tournament
+    table.dealer_id = state.get('dealer_id')
+    table.hand_number = t.hands_played       # > 0 makes the next hand move the button on from dealer_id
+    table.small_blind, table.big_blind = t.blinds_for_hand(max(1, t.hands_played))
+    table.min_raise = table.big_blind
+
+
+def after_player_departure(table_id: str) -> None:
+    """A player has been removed (Leave button, or the delayed removal after a disconnect).
+    No hand in progress: a tournament records the departure now and finishes if one player with chips is left.
+    Hand in progress: drive the game flow, so a hand left with one player is settled (and, in a tournament,
+    the departure is recorded by that settlement)."""
+    table = tables.get(table_id)
+    if table is None:
+        return
+    if table.game_stage in (GameStage.WAITING, GameStage.FINISHED):
+        t = table.tournament
+        if t is None or not t.started or t.finished:
+            return
+        t.record_departures(table)
+        checkpoint_table(table)
+        if t.finished:
+            next_round_votes.pop(table_id, None)
+            socketio.emit('game_over', build_game_over_data(table), room=table_id)
+    else:
+        process_bot_actions(table_id)
+
+
 def process_bot_actions(table_id: str):
     """处理机器人动作。同一牌桌同时只允许一个处理循环，避免两个任务替同一个机器人重复行动"""
     lock = _bot_processing_locks.setdefault(table_id, threading.Lock())
@@ -492,18 +583,12 @@ def get_tables():
             table_id = table_data['id']
             if table_id not in tables:
                 # 如果内存中没有，创建一个新的Table对象
-                table = Table(
-                    table_id=table_id,
-                    title=table_data['title'],
-                    small_blind=table_data['small_blind'],
-                    big_blind=table_data['big_blind'],
-                    max_players=table_data['max_players'],
-                    initial_chips=table_data['initial_chips'],
-                    game_mode=table_data.get('game_mode') or 'blinds',
-                    ante_percentage=table_data.get('ante_percentage') or 0.02,
-                    variant=Variant.by_name(table_data.get('variant') or 'nlhe')
-                )
-                tables[table_id] = table
+                try:
+                    tables[table_id] = table_from_db_row(table_data)
+                except Exception as e:
+                    # 一个房间的检查点损坏不能让整个大厅列表失败：跳过它（进入该房间时会报错）
+                    print(f"❌ 房间 {table_id} 无法从数据库恢复，大厅中不显示: {e}")
+                    continue
             
             # 构建返回数据
             table_info = {
@@ -895,7 +980,11 @@ def handle_disconnect():
                     
                     # 检查并清理空房间
                     for table_id in set(tables_to_check):
-                        check_and_cleanup_table(table_id)
+                        if not check_and_cleanup_table(table_id):
+                            try:
+                                after_player_departure(table_id)
+                            except Exception as e:
+                                print(f"❌ 断线移除后处理失败: {e}")
                         
                     # 再次广播更新统计信息
                     online_players = len(player_sessions)
@@ -1094,7 +1183,8 @@ def handle_create_table(data):
                 initial_chips=initial_chips,
                 game_mode=game_mode,
                 ante_percentage=ante_percentage,
-                variant=variant.name
+                variant=variant.name,
+                tournament_state=tournament_state_json(tournament)
             )
             if db_table_id:
                 table_id = db_table_id
@@ -1269,17 +1359,7 @@ def handle_join_table(data):
                 return
             
             # 重新创建内存中的Table对象
-            table = Table(
-                table_id=table_id,
-                title=db_table['title'],
-                small_blind=db_table['small_blind'],
-                big_blind=db_table['big_blind'],
-                max_players=db_table['max_players'],
-                initial_chips=db_table['initial_chips'],
-                game_mode=db_table.get('game_mode') or 'blinds',
-                ante_percentage=db_table.get('ante_percentage') or 0.02,
-                variant=Variant.by_name(db_table.get('variant') or 'nlhe')
-            )
+            table = table_from_db_row(db_table)
             tables[table_id] = table
             print(f"从数据库重新加载房间: {table.title}")
         
@@ -1821,7 +1901,13 @@ def handle_leave_table():
             print(f"玩家 {player_id} 离开房间 {table.title}")
             
             # 立即检查是否需要清理房间
-            check_and_cleanup_table(table_id)
+            if not check_and_cleanup_table(table_id):
+                # 锦标赛只剩一名有筹码的玩家时结束；牌局进行中则推进流程（只剩一人时结算这手牌）
+                try:
+                    after_player_departure(table_id)
+                except Exception as e:
+                    print(f"❌ 离开后处理失败: {e}")
+                    traceback.print_exc()
         
         # 清理会话
         if session_id in session_tables:
@@ -2243,6 +2329,7 @@ def handle_restart_game(data):
             table.tournament.reset()
             table.small_blind, table.big_blind = table.tournament.schedule[0]
             table.min_raise = table.big_blind
+        checkpoint_table(table)
         if table_id in next_round_votes:
             del next_round_votes[table_id]
 
@@ -2318,6 +2405,8 @@ def handle_hand_end(table_id, winner, showdown_info):
         for player in table.players:
             if not player.is_bot:
                 update_player_chips(player.id, player.chips)
+        # 检查点：各座位筹码 + 锦标赛进度（服务器重启后从这里恢复）
+        checkpoint_table(table)
         
         # 处理获胜者信息
         winner_list = []

@@ -91,8 +91,13 @@ class PokerDatabase:
             
             # 迁移：旧库的 tables 表没有 variant 列（玩法，默认德州扑克）
             cursor.execute("PRAGMA table_info(tables)")
-            if 'variant' not in [row[1] for row in cursor.fetchall()]:
+            table_columns = [row[1] for row in cursor.fetchall()]
+            if 'variant' not in table_columns:
                 cursor.execute("ALTER TABLE tables ADD COLUMN variant TEXT NOT NULL DEFAULT 'nlhe'")
+            # 迁移：锦标赛检查点（Tournament.to_state() 的 JSON；NULL = 普通牌桌）。
+            # Migration: tournament checkpoint (JSON of Tournament.to_state(); NULL = cash table).
+            if 'tournament_state' not in table_columns:
+                cursor.execute("ALTER TABLE tables ADD COLUMN tournament_state TEXT")
 
             conn.commit()
             print("数据库初始化完成")
@@ -168,7 +173,7 @@ class PokerDatabase:
     def create_table(self, title: str, created_by: str, small_blind: int = 10, 
                     big_blind: int = 20, max_players: int = 9, initial_chips: int = 1000,
                     game_mode: str = "blinds", ante_percentage: float = 0.02,
-                    variant: str = "nlhe") -> str:
+                    variant: str = "nlhe", tournament_state: Optional[str] = None) -> str:
         """创建新房间"""
         with self.lock:
             with self.get_connection() as conn:
@@ -180,16 +185,32 @@ class PokerDatabase:
                 cursor.execute('''
                     INSERT INTO tables (
                         id, title, small_blind, big_blind, max_players, initial_chips,
-                        game_mode, ante_percentage, created_by, created_at, last_activity, variant
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        game_mode, ante_percentage, created_by, created_at, last_activity, variant,
+                        tournament_state
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (table_id, title, small_blind, big_blind, max_players,
                       initial_chips, game_mode, ante_percentage, created_by,
-                      current_time, current_time, variant))
+                      current_time, current_time, variant, tournament_state))
                 
                 conn.commit()
                 print(f"创建新房间: {title} (ID: {table_id}) by {created_by}, 模式: {game_mode}")
                 return table_id
     
+    def save_table_checkpoint(self, table_id: str, player_chips, tournament_state: Optional[str]) -> None:
+        """一手牌结算后的检查点：各座位筹码与锦标赛状态，在同一个事务里写入（重启后从这里恢复）。
+        Checkpoint after a settled hand: every seat's chips and the tournament state, in one transaction.
+        player_chips: [(player_id, chips)]; tournament_state: JSON text, or None to leave the column alone."""
+        with self.lock:
+            with self.get_connection() as conn:
+                cursor = conn.cursor()
+                for player_id, chips in player_chips:
+                    cursor.execute('UPDATE table_players SET chips = ? WHERE table_id = ? AND player_id = ?',
+                                   (int(chips), table_id, player_id))
+                if tournament_state is not None:
+                    cursor.execute('UPDATE tables SET tournament_state = ? WHERE id = ?',
+                                   (tournament_state, table_id))
+                conn.commit()
+
     def get_table(self, table_id: str) -> Optional[Dict]:
         """获取房间信息"""
         with self.get_connection() as conn:

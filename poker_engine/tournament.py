@@ -9,8 +9,11 @@ Rule choices (also in README):
 - Finishing order = bust order. Two or more players busting in the same hand: the one who STARTED that hand
   with more chips finishes higher; equal starting stacks are separated by seat order (the earlier seat finishes
   higher). Real tournaments would give equal stacks a shared place; this is a simplification.
-- A player who leaves the table while still holding chips is recorded as eliminated when the next hand is
-  settled (chips leave with them).
+- A player who leaves the table while still holding chips is eliminated (chips leave with them): at once if no
+  hand is in progress (record_departures), otherwise when the hand in progress is settled. If that leaves one
+  player with chips, the tournament finishes with that player 1st.
+- Server restart: the state at the end of the last settled hand is restored (to_state / from_state); a hand cut
+  off by the restart is void.
 - Payouts are percentages of a notional prize pool only (no money moves): 2 entrants 100; 3+ entrants 50/30/20.
 - Uses the "blinds" betting structure only (never "ante").
 """
@@ -20,6 +23,7 @@ DEFAULT_HANDS_PER_LEVEL = 10
 # Multipliers of the room's starting blinds: a "doubling-ish" schedule (x1.5 / x1.33 steps between doublings).
 DEFAULT_MULTIPLIERS = [1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128]
 MAX_LEVELS = 50
+STATE_VERSION = 1   # format of Tournament.to_state(), stored in tables.tournament_state
 
 
 def default_schedule(small_blind: int, big_blind: int) -> List[Tuple[int, int]]:
@@ -155,6 +159,66 @@ class Tournament:
             raise RuntimeError('tournament: no player with chips left')
         self.last_eliminated = out
         return out
+
+    def record_departures(self, table) -> List[Dict]:
+        """Between hands (no hand in progress): entrants no longer seated are eliminated now, as if a hand had been
+        settled; if only one player with chips is left, the tournament finishes with that player 1st.
+        A departure during a hand is recorded when that hand is settled (after_hand)."""
+        if not self.started or self.finished:
+            return []
+        order = table._seat_order()
+        self._hand_start_chips = {p.id: p.chips for p in table.players}
+        self._hand_seat_index = {p.id: order.index(p) for p in table.players if p in order}
+        return self.after_hand(table)
+
+    # ---- checkpoint (database) ----
+    def to_state(self) -> Dict:
+        """JSON-able checkpoint, written to the database at the end of every settled hand. Per-hand bookkeeping
+        (stacks at the start of the hand in progress) is not part of it: a hand cut off by a restart is void."""
+        return {
+            'version': STATE_VERSION,
+            'starting_stack': self.starting_stack,
+            'schedule': [list(s) for s in self.schedule],
+            'hands_per_level': self.hands_per_level,
+            'started': self.started,
+            'finished': self.finished,
+            'hands_played': self.hands_played,
+            'entrants': [dict(e) for e in self.entrants],
+            'bust_order': [dict(b) for b in self.bust_order],
+            'winner': dict(self.winner) if self.winner else None,
+        }
+
+    @classmethod
+    def from_state(cls, state: Dict) -> 'Tournament':
+        """Inverse of to_state. Raises ValueError on a state it cannot trust (never guesses)."""
+        if not isinstance(state, dict) or state.get('version') != STATE_VERSION:
+            raise ValueError(f'unsupported tournament state version: {state.get("version") if isinstance(state, dict) else state!r}')
+        try:
+            t = cls(int(state['starting_stack']), state['schedule'], int(state['hands_per_level']))
+            t.started = bool(state['started'])
+            t.finished = bool(state['finished'])
+            t.hands_played = int(state['hands_played'])
+            t.entrants = [{'id': str(e['id']), 'nickname': e['nickname'], 'is_bot': bool(e['is_bot']),
+                           'seat': int(e['seat'])} for e in state['entrants']]
+            t.bust_order = [{'id': str(b['id']), 'nickname': b['nickname'], 'is_bot': bool(b['is_bot']),
+                             'hand': int(b['hand']), 'start_chips': int(b['start_chips'])} for b in state['bust_order']]
+            w = state.get('winner')
+            t.winner = {'id': str(w['id']), 'nickname': w['nickname'], 'is_bot': bool(w['is_bot'])} if w else None
+        except (KeyError, TypeError) as e:
+            raise ValueError(f'malformed tournament state: {e!r}')
+        ids = [e['id'] for e in t.entrants]
+        busted = [b['id'] for b in t.bust_order]
+        if t.hands_played < 0 or len(set(ids)) != len(ids) or len(set(busted)) != len(busted):
+            raise ValueError('malformed tournament state: negative hand count or duplicate players')
+        if not set(busted) <= set(ids):
+            raise ValueError('malformed tournament state: an eliminated player is not an entrant')
+        if not t.started and (t.entrants or t.bust_order or t.hands_played or t.finished):
+            raise ValueError('malformed tournament state: progress recorded but not started')
+        if t.finished != (t.winner is not None):
+            raise ValueError('malformed tournament state: finished and winner disagree')
+        if t.winner is not None and (t.winner['id'] not in ids or t.winner['id'] in busted):
+            raise ValueError('malformed tournament state: winner is not a surviving entrant')
+        return t
 
     # ---- results ----
     def standings(self) -> List[Dict]:
