@@ -71,6 +71,27 @@ def test_one_human_first_then_two_bots():
     assert b1.has_acted or b1.status != PlayerStatus.PLAYING or t.game_stage.value != 'pre_flop'
 
 
+def test_loop_cut_short_lets_only_the_current_bot_act():
+    # The main loop can stop early (iteration cap / 30 s timeout) with a bot to act. Simulate the timeout by making
+    # time jump 100 s per call, so the loop body never runs and only the supplementary pass acts.
+    t, (b0, b1, b2) = make('BBB')
+    assert quiet(t.start_new_hand)
+    assert t.get_current_player() is b0
+    later = [(p.current_bet, p.chips, p.has_acted) for p in (b1, b2)]
+    real_time, clock = time.time, [time.time()]
+
+    def jump():
+        clock[0] += 100
+        return clock[0]
+    time.time = jump
+    try:
+        run_bots(t)
+    finally:
+        time.time = real_time
+    assert b0.has_acted or b0.status != PlayerStatus.PLAYING
+    assert [(p.current_bet, p.chips, p.has_acted) for p in (b1, b2)] == later
+
+
 def test_bots_still_play_when_no_human_is_to_act():
     # a bot is first to act: the loop processes bots until a human's turn
     t, (b0, h, b2) = make('BHB')

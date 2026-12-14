@@ -727,8 +727,10 @@ class Table:
         # A human is to act: bots later in the order have not acted because it is not their turn yet. Making them act
         # here put them before the human (measured: the small-blind bot called before the dealer, then the turn
         # jumped to the big blind; tests/test_bot_turn_order.py).
-        human_to_act = waiting_for is not None and not isinstance(waiting_for, Bot)
-        for player in ([] if human_to_act else self.players):
+        # The loop can also stop (iteration cap, timeout, no-action guard) with a bot to act: then only THAT bot may act;
+        # the others are later in the order. No one to act -> the round is over and nobody acts here.
+        candidates = [waiting_for] if isinstance(waiting_for, Bot) else []
+        for player in candidates:
             if (isinstance(player, Bot) and
                 player.status == PlayerStatus.PLAYING and
                 not player.has_acted):
@@ -737,7 +739,7 @@ class Table:
         if remaining_bots:
             print(f"⚠️ 发现未完成行动的机器人: {remaining_bots}")
             # 让这些机器人正常决策，而不是强制弃牌
-            for player in self.players:
+            for player in candidates:
                 if (isinstance(player, Bot) and 
                     player.status == PlayerStatus.PLAYING and 
                     not player.has_acted):
