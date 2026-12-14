@@ -646,7 +646,8 @@ class Table:
                 delay = thinking_delays.get(player.bot_level, 0.0)
                 if delay > 0:
                     print(f"🤖 {player.nickname} ({player.bot_level.value}) 思考中... ({delay}秒)")
-                    time.sleep(delay)
+                    # the app sets sleep_unlocked so the table lock is not held while the bot "thinks"
+                    (getattr(self, 'sleep_unlocked', None) or time.sleep)(delay)
 
                 # 思考期间牌局可能已变化（如手牌结束或其他流程已替它行动），确认仍轮到它
                 if self.get_current_player() is not player:
