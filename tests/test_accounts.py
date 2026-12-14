@@ -182,9 +182,18 @@ def test_secret_key_file(tmp_path, monkeypatch):
     monkeypatch.setattr(db_config, 'DATA_DIR', str(tmp_path))
     k1 = auth.load_secret_key()
     assert len(k1) == 64 and auth.load_secret_key() == k1
-    assert sorted(p.name for p in tmp_path.iterdir()) == ['secret_key']
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['secret_key']   # no temp file left
+    def no_links(src, dst):
+        raise OSError(1, 'hard links not supported')
+    monkeypatch.setattr(os, 'link', no_links)                    # a filesystem without hard links: still works
+    other = tmp_path / 'other'
+    monkeypatch.setattr(db_config, 'DATA_DIR', str(other))
+    k2 = auth.load_secret_key()
+    assert len(k2) == 64 and auth.load_secret_key() == k2
+    assert sorted(p.name for p in other.iterdir()) == ['secret_key']
+    monkeypatch.setattr(db_config, 'DATA_DIR', str(tmp_path))
     (tmp_path / 'secret_key').write_text('', encoding='utf-8')
     with pytest.raises(RuntimeError):
         auth.load_secret_key()
     ignored = open(os.path.join(os.path.dirname(HERE), ".gitignore"), encoding='utf-8').read().split()
-    assert '*.db' in ignored and 'secret_key' in ignored          # control: the databases are ignored too
+    assert '*.db' in ignored and 'secret_key' in ignored and 'secret_key.*.tmp' in ignored          # control: the databases are ignored too

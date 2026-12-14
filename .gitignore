@@ -88,3 +88,4 @@ playwright-report/
 .tmp/
 # Session signing key the server creates in its data directory (auth.load_secret_key)
 secret_key
+secret_key.*.tmp

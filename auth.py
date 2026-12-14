@@ -80,7 +80,13 @@ def load_secret_key() -> str:
     with open(tmp, 'w', encoding='utf-8', opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
         f.write(key)
     try:
-        os.link(tmp, path)
+        try:
+            os.link(tmp, path)
+        except FileExistsError:
+            raise
+        except OSError:                         # no hard links here (FAT, some mounts): exclusive create instead
+            with open(path, 'x', encoding='utf-8', opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
+                f.write(key)
     except FileExistsError:
         with open(path, encoding='utf-8') as f:
             key = f.read().strip()

@@ -12,8 +12,11 @@ def enter(A, nickname, cookie=None):
     web = A.app.test_client()
     if cookie:
         web.set_cookie('session', cookie)
-    csrf = (web.get('/api/me').get_json(silent=True) or {}).get('csrf', '')
-    if not cookie:
+    me = web.get('/api/me').get_json(silent=True) or {}
+    csrf = me.get('csrf', '')
+    if cookie:   # a returning browser: the server must still know who it is, or this is a stranger after all
+        assert (me.get('user') or {}).get('nickname') == nickname, ('cookie not accepted', nickname, me.get('user'))
+    else:
         r = web.post('/api/join', json={'nickname': nickname}, headers={'X-CSRF-Token': csrf})
         assert r.status_code == 200, (nickname, r.status_code, r.get_json(silent=True))
     return web, A.socketio.test_client(A.app, flask_test_client=web)
