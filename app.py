@@ -63,6 +63,7 @@ from poker_engine import Player, Table, Bot, BotLevel
 from poker_engine.player import PlayerAction, PlayerStatus
 from poker_engine.table import GameStage
 from poker_engine.variant import Variant
+from poker_engine import families
 from poker_engine.tournament import (Tournament, default_schedule, parse_schedule, validate_schedule,
                                      DEFAULT_HANDS_PER_LEVEL)
 from database import db
@@ -174,12 +175,21 @@ def stored_variant(row: Dict) -> Variant:
                             json.loads(row['variant_options']) if row.get('variant_options') else None)
 
 
+def private_cards_payload(player) -> Dict:
+    """The 'your_cards' event, sent only to the owner's socket: their own face-down cards. hole_cards is the older
+    key; down_cards / up_cards follow the client state contract (poker_engine/state_contract.py)."""
+    cards = [card.to_dict() for card in player.hole_cards]
+    return {'hole_cards': cards, 'down_cards': list(cards), 'up_cards': []}
+
+
 def table_from_db_row(row: Dict) -> Table:
     """Rebuild a room from its database row (lobby list / join after a restart). A tournament room comes back as a
     tournament with its schedule, progress and every seat; raises if its stored state cannot be trusted."""
     state = json.loads(row['tournament_state']) if row.get('tournament_state') else None
     tournament = Tournament.from_state(state) if state is not None else None
-    table = Table(
+    variant = stored_variant(row)
+    # the engine class comes from the family registry (poker_engine/families.py), not a fixed class
+    table = families.engine_for(variant)(
         table_id=row['id'],
         title=row['title'],
         small_blind=row['small_blind'],
@@ -188,7 +198,7 @@ def table_from_db_row(row: Dict) -> Table:
         initial_chips=row['initial_chips'],
         game_mode=row.get('game_mode') or 'blinds',
         ante_percentage=row.get('ante_percentage') or 0.02,
-        variant=stored_variant(row),
+        variant=variant,
         tournament=tournament
     )
     if tournament is not None:
@@ -677,7 +687,9 @@ def _process_bot_actions_locked(table_id: str):
                     'your_chips': current_player.chips,
                     # 底池限注（PLO）：本次最多下注/加注到的总额，前端用作滑块与输入框上限
                     **({'max_raise_to': table.pot_limit_bounds_for(current_player)['max_to']}
-                       if table.is_pot_limit else {})
+                       if table.is_pot_limit else {}),
+                    # client state contract: what this player may do now, with amount bounds
+                    'legal_actions': table.legal_actions(current_player),
                 }, room=player_session)
                 
                 return result
@@ -754,9 +766,7 @@ def handle_restart_needed(table_id: str, state_type, data: Dict):
                 
                 if player_session and len(player.hole_cards) == table.variant.hole_cards:
                     print(f"📤 发送手牌给玩家: {player.nickname}")
-                    socketio.emit('your_cards', {
-                        'hole_cards': [card.to_dict() for card in player.hole_cards]
-                    }, room=player_session)
+                    socketio.emit('your_cards', private_cards_payload(player), room=player_session)
         
         # 广播新手牌开始
         print(f"📡 广播新手牌开始事件...")
@@ -1725,8 +1735,8 @@ def handle_create_table(data):
             emit('error', {'message': '创建房间失败，请重试'})
             return
         
-        # 创建内存中的Table对象
-        table = Table(
+        # 创建内存中的Table对象（引擎类按玩法的 family 从注册表取）
+        table = families.engine_for(variant)(
             table_id=table_id,
             title=title,
             small_blind=small_blind,
@@ -1998,9 +2008,7 @@ def handle_join_table(data):
             # 如果游戏正在进行且玩家有手牌，发送手牌
             table_player = table.get_player(player_id)
             if table_player and table.game_stage != GameStage.WAITING and len(table_player.hole_cards) == table.variant.hole_cards:
-                emit('your_cards', {
-                    'hole_cards': [card.to_dict() for card in table_player.hole_cards]
-                })
+                emit('your_cards', private_cards_payload(table_player))
                 print(f"玩家 {player.nickname} 重连，发送手牌: {[f'{card.rank.symbol}{card.suit.value}' for card in table_player.hole_cards]}")
             
             print(f"玩家 {player.nickname} 重连到房间 {table.title}")
@@ -2113,9 +2121,7 @@ def handle_get_table_state(data):
         # 如果玩家有手牌，也发送手牌信息
         table_player = table.get_player(player_id)
         if table_player and table.game_stage != GameStage.WAITING and len(table_player.hole_cards) == table.variant.hole_cards:
-            emit('your_cards', {
-                'hole_cards': [card.to_dict() for card in table_player.hole_cards]
-            })
+            emit('your_cards', private_cards_payload(table_player))
         
     except Exception as e:
         print(f"❌ 获取牌桌状态异常: {e}")
@@ -2269,9 +2275,7 @@ def handle_start_hand():
                     
                     if player_session:
                         print(f"📤 发送手牌给玩家 {player.nickname}: {[f'{card.rank.symbol}{card.suit.value}' for card in player.hole_cards]}")
-                        socketio.emit('your_cards', {
-                            'hole_cards': [card.to_dict() for card in player.hole_cards]
-                        }, room=player_session)
+                        socketio.emit('your_cards', private_cards_payload(player), room=player_session)
             
             print(f"房间 {table.title} 开始新手牌")
             
@@ -2776,9 +2780,7 @@ def start_next_round(table_id):
                 
                 if player_session:
                     print(f"📤 发送手牌给玩家 {player.nickname}: {[f'{card.rank.symbol}{card.suit.value}' for card in player.hole_cards]}")
-                    socketio.emit('your_cards', {
-                        'hole_cards': [card.to_dict() for card in player.hole_cards]
-                    }, room=player_session)
+                    socketio.emit('your_cards', private_cards_payload(player), room=player_session)
         
         # 开始机器人处理
         socketio.start_background_task(process_bot_actions_delayed, table_id)
