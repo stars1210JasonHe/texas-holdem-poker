@@ -53,7 +53,7 @@ from table_state_manager import (
     TableStateChange
 )
 from player_persistence import update_player_chips, get_player
-from table_locks import table_lock, locked_table, defer_until_unlocked, sleep_unlocked
+from table_locks import table_lock, locked_table, sleep_unlocked
 
 
 # 创建Flask应用
@@ -175,15 +175,31 @@ def _seat_table_id(*_args, **_kwargs):
     info = player_sessions.get(request.sid)
     if not isinstance(info, dict):
         return None
+    current = tables.get(session_tables.get(request.sid))
+    if current is not None and current.get_player(info.get('player_id')) is not None:
+        return current.id
     for tid, t in list(tables.items()):
         if t.get_player(info.get('player_id')) is not None:
             return tid
     return None
 
 
+def _known_table_id(table_id):
+    """table_id if that table exists (in memory or in the database), else None: a made-up id from a client
+    must not create a lock (table_locks rule 6)."""
+    if not isinstance(table_id, str) or not table_id or len(table_id) > 64:
+        return None
+    if table_id in tables:
+        return table_id
+    try:
+        return table_id if db.get_table(table_id) else None
+    except Exception:
+        return None
+
+
 def _data_table_id(data=None, *_args, **_kwargs):
     """Lock resolver: the table_id field of the event data."""
-    return data.get('table_id') if isinstance(data, dict) else None
+    return _known_table_id(data.get('table_id')) if isinstance(data, dict) else None
 
 
 def _first_arg(table_id=None, *_args, **_kwargs):
@@ -194,7 +210,7 @@ def _first_arg(table_id=None, *_args, **_kwargs):
 def _json_table_id(*_args, **_kwargs):
     """Lock resolver: the table_id field of a JSON request body."""
     body = request.get_json(silent=True)
-    return body.get('table_id') if isinstance(body, dict) else None
+    return _known_table_id(body.get('table_id')) if isinstance(body, dict) else None
 
 
 def seated_elsewhere(player_id: str, table_id: Optional[str] = None) -> Optional[Table]:
@@ -1397,7 +1413,8 @@ def handle_create_table(data):
         if table.add_player(player) and db.join_table(table_id, player_id):
             join_room(table_id)
             session_tables[session_id] = table_id
-            defer_until_unlocked(leave_other_table, player_id, table_id)   # the new room exists: now give up the abandoned seat
+            with table_lock(table_id).released():   # never two table locks at once (table_locks rule 1)
+                leave_other_table(player_id, table_id)   # the new room exists: now give up the abandoned seat
             
             # 添加机器人
             bots_added = 0
@@ -1697,7 +1714,8 @@ def handle_join_table(data):
                 emit('error', {'message': f'座位{position + 1}已被占用或添加失败' if position is not None
                                else '添加失败'})
                 return
-            defer_until_unlocked(leave_other_table, player_id, table_id)   # seated here now: give up the abandoned seat elsewhere
+            with table_lock(table_id).released():   # never two table locks at once (table_locks rule 1)
+                leave_other_table(player_id, table_id)   # seated here now: give up the abandoned seat elsewhere
             
             emit('table_joined', {
                 'success': True,
@@ -2286,7 +2304,8 @@ def cleanup_empty_tables():
         # 移除内存中的房间
         for table_id in tables_to_remove:
             with table_lock(table_id):
-                if table_id in tables:
+                # re-check under the lock that deletes: a human may have sat down since the first pass
+                if table_id in tables and not [p for p in tables[table_id].players if not p.is_bot]:
                     table_title = tables[table_id].title
                     del tables[table_id]
                     pending_departures.pop(table_id, None)
@@ -2515,7 +2534,7 @@ def build_game_over_data(table) -> Dict:
 
 
 @socketio.on('restart_game')
-@locked_table(lambda data=None, *a, **k: _data_table_id(data) or session_tables.get(request.sid))
+@locked_table(lambda data=None, *a, **k: _data_table_id(data) or _known_table_id(session_tables.get(request.sid)))
 def handle_restart_game(data):
     """整局结束后重新开始：所有玩家筹码重置为初始值，并立即开始新的一手牌"""
     try:

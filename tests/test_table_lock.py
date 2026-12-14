@@ -13,7 +13,7 @@ import json, os, subprocess, sys, tempfile, threading, time
 
 import pytest
 
-from table_locks import TableLock, table_lock, defer_until_unlocked, holding_any, sleep_unlocked
+from table_locks import TableLock, table_lock, locked_table, sleep_unlocked
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNS = 50
@@ -95,14 +95,77 @@ def test_release_by_non_owner_raises():
         lock.release()
 
 
-def test_deferred_call_runs_after_the_last_table_lock_is_released():
-    calls = []
-    with table_lock('t-defer-a'):
-        defer_until_unlocked(lambda: calls.append(holding_any()))
-        assert calls == []
-    assert calls == [False]                         # ran once, with no table lock held
-    defer_until_unlocked(lambda: calls.append('now'))
-    assert calls == [False, 'now']                  # no lock held: runs at once
+def test_locked_table_reresolves_after_waiting():
+    """The id a handler resolved can change while it waits for that lock (its socket moved to another room);
+    it must then run under the new room's lock, not the old one."""
+    current = ['room-x']
+    seen = {}
+
+    @locked_table(lambda: current[0])
+    def handler():
+        seen['x'] = table_lock('room-x').held_by_me()
+        seen['y'] = table_lock('room-y').held_by_me()
+
+    with table_lock('room-x'):
+        t = threading.Thread(target=handler)
+        t.start()
+        time.sleep(0.2)                          # the handler resolved room-x and waits for it
+        current[0] = 'room-y'                    # meanwhile the socket moved
+    t.join(5)
+    assert seen == {'x': False, 'y': True}, seen
+
+
+def test_bot_decision_not_executed_in_a_later_hand():
+    """A decision made before the thinking delay must not be executed after a new hand began during the delay
+    (the lock is released while the bot thinks). Every executed bot action must have been decided in the hand it
+    is executed in. The engine's post-loop fallback may decide again afresh: that is allowed."""
+    import contextlib, io
+    from poker_engine import Player, Table, Bot, BotLevel
+    from poker_engine.player import PlayerAction
+
+    def run(change_hand):
+        t = Table('e6', 'e6', 10, 20, max_players=2, initial_chips=1000)
+        h, b = Player('h', 'H', 1000), Bot('b', 'B', 1000, BotLevel.BEGINNER)
+        with contextlib.redirect_stdout(io.StringIO()):
+            t.add_player(h)
+            t.add_player(b)
+            assert t.start_new_hand()
+            if t.get_current_player() is h:
+                assert t.process_player_action('h', PlayerAction.CALL, 0)['success']
+        assert t.get_current_player() is b
+        decided, executed = [], []
+        real_decide, real_exec = b.decide_action, t._execute_action
+        b.decide_action = lambda *a, **k: (decided.append(t.hand_number), real_decide(*a, **k))[1]
+        t._execute_action = lambda p, *a, **k: (executed.append((decided[-1] if decided else None, t.hand_number)),
+                                                real_exec(p, *a, **k))[1]
+        t.sleep_unlocked = ((lambda s: setattr(t, 'hand_number', t.hand_number + 1)) if change_hand
+                            else (lambda s: None))
+        with contextlib.redirect_stdout(io.StringIO()):
+            t.process_bot_actions()
+        return executed
+
+    control = run(change_hand=False)
+    assert control and all(d == e for d, e in control), control      # the bot acts, decided in the same hand
+    changed = run(change_hand=True)
+    assert all(d == e for d, e in changed), changed                  # nothing decided in hand N runs in hand N+1
+
+
+def test_review_findings_in_app():
+    """tests/socket_lock_extras.py: maintenance re-check, resolver preference, no locks for made-up ids.
+    Measured on the first WS7 commit (a0676d1): deleted_with_humans ['joinme'], resolver 'old_room', 90 locks."""
+    env = dict(os.environ, PYTHONUTF8='1', PYTHONIOENCODING='utf-8', POKER_ASYNC_MODE='threading')
+    with tempfile.TemporaryDirectory() as cwd:
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'socket_lock_extras.py')], cwd=cwd, env=env,
+                           capture_output=True, encoding='utf-8', errors='replace', timeout=300)
+    lines = [l for l in (r.stdout or '').splitlines() if l.startswith('RESULT ')]
+    assert lines, f'no RESULT (rc={r.returncode}):\n{(r.stderr or "")[-2500:]}'
+    out = json.loads(lines[-1][len('RESULT '):])
+    assert 'exception' not in out, out['exception']
+    c = out['cleanup']
+    assert c['join_injected'] and c['bots_only_room_removed'], c      # controls: the join happened; cleanup works
+    assert c['deleted_with_humans'] == [] and c['joined_room_kept'], c
+    assert out['seat_resolver'] == 'new_room', out
+    assert out['locks_added_by_fake_ids'] == 0, out
 
 
 def test_sleep_unlocked_lets_another_thread_in():

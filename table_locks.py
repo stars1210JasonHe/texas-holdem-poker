@@ -5,17 +5,24 @@ events for the same table (two tabs of one player, a player and the bot loop, a 
 cannot both pass a check that only one of them should pass.
 
 Lock order (deadlock rules):
-1. A thread holds at most ONE table lock at a time. Work on a second table while holding one is deferred with
-   defer_until_unlocked() and runs after the last table lock this thread holds is released (joining or creating a
-   room frees the old seat this way).
+1. A thread holds at most ONE table lock at a time. Work on a second table while holding one runs inside
+   `with table_lock(first).released():` (joining or creating a room frees the old seat this way, at the same point
+   of the handler as before the lock existed).
 2. `_bot_processing_locks` in app.py (one bot loop per table) is only ever taken with blocking=False, so it can be
    taken before or after the table lock without a deadlock: a try that fails returns at once.
 3. The table lock is never held across a sleep. The bot "thinking" delay calls TableLock.released(), which gives up
-   every level this thread holds, sleeps, and takes them back; the engine re-checks that the bot is still the player
-   to act after the delay.
+   every level this thread holds, sleeps, and takes them back; the engine re-checks after the delay that the bot is
+   still the player to act in the same hand. Every level means the caller's too: a handler that runs the bot loop
+   (player_action, a departure, handle_hand_end) is atomic only up to that call, and must re-read the table after
+   it rather than rely on what it read before.
 4. Emits happen under the lock on purpose. In both async modes an emit only queues the packet (engineio
    Socket.send puts it on the client's queue), so it does not block on the network, and emitting the state
    snapshot inside the lock keeps the broadcasts in the order of the changes they describe.
+
+5. A handler's table id is resolved before the lock is taken and again after; if it changed while waiting (the
+   socket joined or left a room meanwhile) the lock of the new id is taken instead.
+6. Locks exist only for real tables: the resolvers in app.py return an id only if the table is in memory or in the
+   database, so made-up ids sent by a client do not grow the registry.
 
 Works in both async modes: under eventlet, threading is monkey-patched before this module is imported, so the
 underlying Lock is a green lock and get_ident() names the green thread.
@@ -52,8 +59,6 @@ class TableLock:
             held = _held()
             held.remove(self)
             self._lock.release()
-            if not held:
-                _run_deferred()
 
     def __enter__(self):
         return self.acquire()
@@ -94,16 +99,6 @@ def _held():
     return _local.held
 
 
-def _run_deferred():
-    calls = getattr(_local, 'deferred', None)
-    while calls:
-        fn, args, kwargs = calls.pop(0)
-        try:
-            fn(*args, **kwargs)
-        except Exception as e:      # a deferred clean-up must not turn the finished handler into a failure
-            print(f"❌ deferred {getattr(fn, '__name__', fn)} failed: {e}")
-
-
 def table_lock(table_id) -> TableLock:
     """The lock of one table id. It exists before the table does (restoring a room from the database is guarded
     too) and is kept after the table is removed, so a thread already waiting on it never holds a stale object."""
@@ -118,16 +113,6 @@ def holding_any() -> bool:
     return bool(_held())
 
 
-def defer_until_unlocked(fn, *args, **kwargs) -> None:
-    """Run fn now if this thread holds no table lock, else right after it releases the last one (rule 1)."""
-    if not holding_any():
-        fn(*args, **kwargs)
-        return
-    if not hasattr(_local, 'deferred'):
-        _local.deferred = []
-    _local.deferred.append((fn, args, kwargs))
-
-
 def sleep_unlocked(table_id, seconds, sleep=None) -> None:
     """Sleep without holding this table's lock (rule 3). `sleep` defaults to time.sleep looked up at call time,
     so tests that shorten time.sleep shorten this too."""
@@ -140,15 +125,32 @@ def locked_table(resolve):
     """Decorator: hold the lock of the table `resolve(*args, **kwargs)` names for the whole call. No table id
     (missing or bad input) runs the call unlocked; the handler then refuses the request as it did before."""
     def deco(fn):
-        @functools.wraps(fn)
-        def wrapper(*args, **kwargs):
+        def resolved(*args, **kwargs):
             try:
                 table_id = resolve(*args, **kwargs)
             except Exception:
-                table_id = None
-            if not isinstance(table_id, str) or not table_id:
+                return None
+            return table_id if isinstance(table_id, str) and table_id else None
+
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            table_id = resolved(*args, **kwargs)
+            for _ in range(3):                      # rule 5: re-resolve once the lock is held
+                if table_id is None:
+                    return fn(*args, **kwargs)
+                lock = table_lock(table_id)
+                lock.acquire()
+                again = resolved(*args, **kwargs)
+                if again == table_id:
+                    try:
+                        return fn(*args, **kwargs)
+                    finally:
+                        lock.release()
+                lock.release()
+                table_id = again
+            if table_id is None:
                 return fn(*args, **kwargs)
-            with table_lock(table_id):
+            with table_lock(table_id):          # still moving after 3 tries: run under the latest id's lock
                 return fn(*args, **kwargs)
         return wrapper
     return deco
