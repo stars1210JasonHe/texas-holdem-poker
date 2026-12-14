@@ -68,6 +68,23 @@ def test_a_returning_player_acts_for_themselves():
     assert not out['away_after'], out
 
 
+def test_a_disconnect_can_complete_the_next_hand_vote():
+    out = scenario('vote_disconnect', POKER_RECONNECT_GRACE=30)
+    assert not out['started_before_disconnect'], out                    # Bob had not voted yet
+    assert out['next_hand_started'], out
+
+
+def test_absent_before_the_tournament_starts_leaves_after_the_grace():
+    out = scenario('lobby_absent', POKER_RECONNECT_GRACE=0.3)
+    assert out['bob_removed'], out
+
+
+def test_absent_player_kept_while_running_and_leaves_once_finished():
+    out = scenario('finished_absent', POKER_RECONNECT_GRACE=0.3)
+    assert out['kept_while_running'] and out['finished'], out
+    assert out['bob_removed_after'], out
+
+
 def quiet(fn, *a, **kw):
     with contextlib.redirect_stdout(io.StringIO()):
         return fn(*a, **kw)

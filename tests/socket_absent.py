@@ -11,6 +11,9 @@ usage: python tests/socket_absent.py <scenario>   -> prints 'RESULT {...}'
   disconnect_blind_off  blind-off mode, plain disconnect (no restart), grace 0.3 s: seat kept, dealt in
   cash_grace          cash table, grace 0.3 s: the absent player leaves after the grace
   reconnect_clears    blind-off: an absent player who comes back acts for themselves again
+  vote_disconnect     blind-off, 3 players: two vote, the third disconnects -> the next hand starts
+  lobby_absent        tournament not started yet, grace 0.3 s: the absent player leaves as before
+  finished_absent     blind-off: the absent player is kept while it runs, and leaves once it is over
 """
 import contextlib, io, json, os, sys, time
 
@@ -58,10 +61,10 @@ def wait_for(cond, timeout=8.0):
     return cond()
 
 
-def setup(tournament=True):
+def setup(tournament=True, max_players=2, chips=500):
     ca, a = client('Alice')
-    req = {'title': 'absent room', 'small_blind': 10, 'big_blind': 20, 'max_players': 2, 'initial_chips': 500,
-           'game_mode': 'blinds', 'bots': {}}
+    req = {'title': 'absent room', 'small_blind': 10, 'big_blind': 20, 'max_players': max_players,
+           'initial_chips': chips, 'game_mode': 'blinds', 'bots': {}}
     if tournament:
         req.update(tournament=True, hands_per_level=50, blind_schedule='10/20, 20/40, 50/100')
     ca.emit('create_table', req)
@@ -72,25 +75,26 @@ def setup(tournament=True):
     return tid, (ca, a), (cb, b)
 
 
-def act(clients, table):
-    """The human to act (if we hold their socket) checks when free, else calls."""
+def act(clients, table, shove=False):
+    """The human to act (if we hold their socket) checks when free, else calls; shove=True: goes all in."""
     cur = table.get_current_player()
     if cur is None or cur.id not in clients:
         return False
     to_call = table.current_bet - cur.current_bet
-    clients[cur.id].emit('player_action', {'action': 'check' if to_call <= 0 else 'call'})
+    move = 'all_in' if shove else 'check' if to_call <= 0 else 'call'
+    clients[cur.id].emit('player_action', {'action': move})
     drain(clients[cur.id], cur.id)
     return True
 
 
-def play_hand(tid, clients, limit=60):
+def play_hand(tid, clients, limit=60, shove=False):
     """Drive one hand to its end; returns the hand number played."""
     table = A.tables[tid]
     n = table.hand_number
     for _ in range(limit):
         if table.game_stage in (GameStage.WAITING, GameStage.FINISHED) and table.hand_number == n:
             return n
-        if not act(clients, table):
+        if not act(clients, table, shove):
             time.sleep(0.1)          # someone we do not drive (an absent player, the bot loop) is acting
     return n
 
@@ -187,6 +191,48 @@ try:
             drain(cb2, b2)
             out['same_player'] = b2 == b
             out['away_after'] = b in getattr(table, 'away_ids', ())
+        elif SCENARIO == 'vote_disconnect':
+            tid, (ca, a), (cb, b) = setup(max_players=3)
+            cc, c = client('Carol')
+            cc.emit('join_table', {'table_id': tid})
+            drain(cc, c)
+            ca.emit('start_hand')
+            drain(ca, a)
+            table = A.tables[tid]
+            play_hand(tid, {a: ca, b: cb, c: cc})
+            n = table.hand_number
+            ca.emit('vote_next_round', {'table_id': tid})
+            drain(ca, a)
+            cc.emit('vote_next_round', {'table_id': tid})
+            drain(cc, c)
+            out['started_before_disconnect'] = table.hand_number != n
+            cb.disconnect()
+            out['next_hand_started'] = wait_for(lambda: table.hand_number != n, 3)
+
+        elif SCENARIO == 'lobby_absent':
+            tid, (ca, a), (cb, b) = setup()
+            cb.disconnect()
+            out['bob_removed'] = wait_for(lambda: A.tables.get(tid) is None or A.tables[tid].get_player(b) is None, 3)
+
+        elif SCENARIO == 'finished_absent':
+            tid, (ca, a), (cb, b) = setup(chips=100)
+            first_hand(tid, ca, a, cb, b)
+            table = A.tables[tid]
+            cb.disconnect()
+            time.sleep(0.6)                                       # past the 0.3 s grace: kept, it is running
+            out['kept_while_running'] = table.get_player(b) is not None
+            for _ in range(30):
+                if table.tournament.finished:
+                    break
+                ca.emit('start_hand') if table.game_stage == GameStage.WAITING else \
+                    ca.emit('vote_next_round', {'table_id': tid})
+                drain(ca, a)
+                if not wait_for(lambda: table.hand_in_progress() or table.tournament.finished, 3):
+                    break
+                play_hand(tid, {a: ca}, shove=True)
+            out['finished'] = table.tournament.finished
+            out['bob_removed_after'] = wait_for(
+                lambda: A.tables.get(tid) is None or A.tables[tid].get_player(b) is None, 3)
         else:
             raise SystemExit(f'unknown scenario {SCENARIO}')
 except Exception:

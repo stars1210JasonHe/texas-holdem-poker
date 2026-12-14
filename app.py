@@ -335,8 +335,43 @@ def online_player_ids() -> set:
 
 
 def blinds_off(table) -> bool:
-    """A tournament table where absent players are blinded off rather than removed (POKER_ABSENT_TOURNAMENT)."""
-    return table.tournament is not None and POKER_ABSENT_TOURNAMENT == 'blind_off'
+    """A running tournament (started, not finished) where absent players are blinded off rather than removed
+    (POKER_ABSENT_TOURNAMENT). Before the start and after the end, absent players leave after the grace as before."""
+    t = table.tournament
+    return t is not None and t.started and not t.finished and POKER_ABSENT_TOURNAMENT == 'blind_off'
+
+
+def tournament_over(table) -> None:
+    """The tournament just finished: players who are away were kept while it ran (blind-off); now they leave after
+    the usual grace, so a finished table with nobody left online is closed."""
+    online = online_player_ids()
+    for p in table.players:
+        if not p.is_bot and p.id not in online:
+            schedule_absent_removal(p.id, p.nickname, POKER_RECONNECT_GRACE, {table.id})
+
+
+def check_votes(table_id: str) -> None:
+    """Under the table lock. Bots vote; if every voter (vote_voters) has voted, the next hand starts. Called after a
+    vote, and after a disconnect in blind-off mode (the player who left no longer counts, so the vote may now be
+    complete). With no voter online nothing starts."""
+    table = tables.get(table_id)
+    if table is None or table.hand_in_progress():
+        return
+    votes = next_round_votes.setdefault(table_id, {})
+    for p in table.players:
+        if p.is_bot and p.id not in votes:
+            votes[p.id] = True
+    voters = vote_voters(table)
+    all_voted = bool(voters) and all(p.id in votes for p in voters)
+    print(f"🗳️ 投票检查: 投票人数={len(voters)}, 当前投票数={len(votes)}, 全部投票={all_voted}")
+    socketio.emit('next_round_vote_update', {
+        'votes': len(votes),
+        'required': len(voters),
+        'players_voted': [p.nickname for p in table.players if p.id in votes]
+    }, room=table_id)
+    if all_voted:
+        print(f"🎮 所有人投票完成，调用start_next_round")
+        start_next_round(table_id)
 
 
 def vote_voters(table) -> list:
@@ -442,6 +477,7 @@ def after_player_departure(table_id: str) -> None:
         if t.finished:
             next_round_votes.pop(table_id, None)
             socketio.emit('game_over', build_game_over_data(table), room=table_id)
+            tournament_over(table)
     else:
         process_bot_actions(table_id)
 
@@ -1255,10 +1291,15 @@ def handle_disconnect():
             
             schedule_absent_removal(player_id, nickname, POKER_RECONNECT_GRACE)
             for table_id, table in list(tables.items()):
-                # blind-off: if the absent player is the one to act now, act for them
-                if (blinds_off(table) and table.get_player(player_id) is not None
-                        and player_id in getattr(table, 'away_ids', ())):
+                if not (blinds_off(table) and table.get_player(player_id) is not None):
+                    continue
+                if player_id in getattr(table, 'away_ids', ()):
+                    # blind-off: if the absent player is the one to act now, act for them
                     socketio.start_background_task(process_bot_actions, table_id)
+                elif next_round_votes.get(table_id):
+                    # between hands with a vote open: the player who left no longer counts
+                    with table_lock(table_id):
+                        check_votes(table_id)
             
             print(f"玩家 {nickname} 断线，会话已清理，等待重连...")
     except Exception as e:
@@ -2473,38 +2514,8 @@ def handle_vote_next_round(data):
         next_round_votes[table_id][player_id] = True
         print(f"玩家 {player.nickname} 投票开始下一轮")
         
-        # 机器人自动投票
-        for p in table.players:
-            if p.is_bot and p.id not in next_round_votes[table_id]:
-                next_round_votes[table_id][p.id] = True
-                print(f"机器人 {p.nickname} 自动投票开始下一轮")
-        
-        # 检查是否所有人类玩家都投票了（blind-off 锦标赛中离线玩家不计）
-        all_voted = True
-        human_players = vote_voters(table)
-        print(f"🗳️ 投票检查: 人类玩家数={len(human_players)}, 当前投票数={len(next_round_votes[table_id])}")
-        
-        for p in human_players:  # 只检查人类玩家
-            if p.id not in next_round_votes[table_id]:
-                all_voted = False
-                print(f"🗳️ 玩家 {p.nickname} 还未投票")
-                break
-        
-        if all_voted:
-            print(f"✅ 所有人类玩家都已投票，准备开始下一轮")
-        
-        # 广播投票状态
-        vote_status = {
-            'votes': len(next_round_votes[table_id]),
-            'required': len(human_players),
-            'players_voted': [p.nickname for p in table.players if p.id in next_round_votes[table_id]]
-        }
-        socketio.emit('next_round_vote_update', vote_status, room=table_id)
-        
-        # 如果所有人都投票了，开始下一轮
-        if all_voted:
-            print(f"🎮 所有人投票完成，调用start_next_round")
-            start_next_round(table_id)
+        # 机器人自动投票、检查是否所有投票人都投了（blind-off 锦标赛中离线玩家不计）、广播、开始下一轮
+        check_votes(table_id)
                         
     except Exception as e:
         print(f"下一轮投票错误: {e}")
@@ -2795,6 +2806,8 @@ def handle_hand_end(table_id, winner, showdown_info):
             if table_id in next_round_votes:
                 del next_round_votes[table_id]
             socketio.emit('game_over', build_game_over_data(table), room=table_id)
+            if table.tournament is not None:
+                tournament_over(table)
             return
         
         # 提示开始下一轮投票
