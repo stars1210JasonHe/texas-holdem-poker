@@ -1,6 +1,33 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <script>
+        // Every same-origin POST carries the session's CSRF token (the server refuses POSTs to /api/ without it).
+        (function () {
+            const realFetch = window.fetch.bind(window);
+            window.csrfToken = function () {
+                const m = document.querySelector('meta[name="csrf-token"]');
+                return m ? m.content : '';
+            };
+            window.setCsrfToken = function (token) {
+                const m = document.querySelector('meta[name="csrf-token"]');
+                if (m && token) m.content = token;
+            };
+            window.fetch = function (input, init) {
+                init = init || {};
+                const method = (init.method || 'GET').toUpperCase();
+                const url = typeof input === 'string' ? input : (input && input.url) || '';
+                const sameOrigin = url.startsWith('/') || url.startsWith(location.origin);
+                if (method === 'POST' && sameOrigin) {
+                    const headers = new Headers(init.headers || {});
+                    if (!headers.has('X-CSRF-Token')) headers.set('X-CSRF-Token', window.csrfToken());
+                    init = Object.assign({}, init, { headers: headers, credentials: 'same-origin' });
+                }
+                return realFetch(input, init);
+            };
+        })();
+    </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}德州扑克游戏{% endblock %}</title>
@@ -205,7 +232,9 @@
         document.getElementById('exitBtn').addEventListener('click', function() {
             if (confirm(I18N.t('确定要退出游戏吗？'))) {
                 localStorage.removeItem('poker_player');
-                location.href = '/';
+                // end the session too (an account stays logged in otherwise); go home whatever the answer
+                fetch('/api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                       body: '{}' }).finally(() => { location.href = '/'; });
             }
         });
 

@@ -50,7 +50,7 @@ import time
 import re
 import traceback
 from typing import Dict, List, Optional
-from flask import Flask, request, jsonify, render_template
+from flask import Flask, request, jsonify, render_template, session
 from flask_socketio import SocketIO, emit, join_room, leave_room, rooms
 import threading
 import sqlite3
@@ -66,6 +66,7 @@ from poker_engine.variant import Variant
 from poker_engine.tournament import (Tournament, default_schedule, parse_schedule, validate_schedule,
                                      DEFAULT_HANDS_PER_LEVEL)
 from database import db
+import auth
 from game_logger import (
     log_table_created, log_hand_started, log_hand_ended, 
     log_player_action, log_stage_change, game_logger
@@ -81,9 +82,36 @@ from db_config import maybe_backup
 
 # 创建Flask应用
 app = Flask(__name__)
-# Set SECRET_KEY in the environment for sessions that survive a restart; otherwise a random key per run.
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode=POKER_ASYNC_MODE, 
+# Session cookie and SECRET_KEY (kept in the data dir, so sessions survive a restart): see auth.py.
+auth.configure(app)
+# POKER_ALLOWED_ORIGINS: pages on other origins that may open the game socket (comma-separated, or '*').
+# Default: same origin only, so another site cannot drive a player's socket with their cookie.
+_origins = os.environ.get('POKER_ALLOWED_ORIGINS', '').strip()
+POKER_ALLOWED_ORIGINS = None if not _origins else '*' if _origins == '*' else [o.strip() for o in _origins.split(',')
+                                                                                  if o.strip()]
+
+
+def _own_origins(environ):
+    """The page's own origin(s), as engine.io computes same-origin (incl. X-Forwarded-Proto/Host behind a proxy)."""
+    host, scheme = environ.get('HTTP_HOST'), environ.get('wsgi.url_scheme')
+    if not host or not scheme:
+        return set()
+    own = {f'{scheme}://{host}'}
+    if 'HTTP_X_FORWARDED_PROTO' in environ or 'HTTP_X_FORWARDED_HOST' in environ:
+        fs = environ.get('HTTP_X_FORWARDED_PROTO', scheme).split(',')[0].strip()
+        fh = environ.get('HTTP_X_FORWARDED_HOST', host).split(',')[0].strip()
+        own.add(f'{fs}://{fh}')
+    return own
+
+
+def _origin_allowed(origin, environ):
+    """A listed origin is IN ADDITION to the page's own: engine.io's list form would replace same-origin and refuse
+    the game's own pages (measured: listed setting -> own page's handshake 400)."""
+    return origin in POKER_ALLOWED_ORIGINS or origin in _own_origins(environ)
+
+
+socketio = SocketIO(app, cors_allowed_origins=(_origin_allowed if isinstance(POKER_ALLOWED_ORIGINS, list)
+                                               else POKER_ALLOWED_ORIGINS), async_mode=POKER_ASYNC_MODE, 
                   logger=False, engineio_logger=False, ping_timeout=30, ping_interval=25)
 
 # Socket.IO错误处理
@@ -332,6 +360,41 @@ def leave_other_table(player_id: str, table_id: Optional[str] = None) -> None:
 
 def online_player_ids() -> set:
     return {info.get('player_id') for info in list(player_sessions.values()) if isinstance(info, dict)}
+
+
+socket_logins: Dict[str, tuple] = {}   # socket sid -> (user id, login nonce 'sn') of its session cookie
+
+
+def name_in_live_use(user_id: str, except_sid: Optional[str] = None) -> bool:
+    """A name without a password cannot be taken by another session while it is in live use: a connected socket
+    (other than except_sid), or a seat in an unsettled hand or in a running tournament (option B)."""
+    for sid, info in list(player_sessions.items()):
+        if sid != except_sid and isinstance(info, dict) and info.get('player_id') == user_id:
+            return True
+    for table in list(tables.values()):
+        p = table.get_player(user_id)
+        if p is None or p.is_bot:
+            continue
+        t = table.tournament
+        if hand_unsettled(table) or (t is not None and t.started and not t.finished and p.chips > 0):
+            return True
+    return False
+
+
+def disconnect_sockets(user_id: str, keep_login: Optional[str] = None, only_login: Optional[str] = None) -> None:
+    """Close the game sockets of a user: all of them, all but one login (keep_login), or one login (only_login).
+    Used at logout and password change; the closed pages reconnect with whatever cookie they now have."""
+    for sid, (uid, login) in list(socket_logins.items()):   # not player_sessions: a newer tab drops older ones there
+        if uid != user_id:
+            continue
+        if keep_login is not None and login == keep_login:
+            continue
+        if only_login is not None and login != only_login:
+            continue
+        try:
+            socketio.server.disconnect(sid, namespace='/')
+        except Exception as e:
+            print(f"⚠️ 断开会话失败 {sid}: {e}")
 
 
 def blinds_off(table) -> bool:
@@ -792,6 +855,11 @@ def validate_nickname(nickname: str) -> bool:
 
 # REST API 路由
 
+@app.context_processor
+def _csrf_for_templates():
+    return {'csrf_token': auth.csrf_token}
+
+
 @app.route('/')
 def index():
     """主页"""
@@ -812,57 +880,179 @@ def table_page(table_id):
     return render_template('table.html', table_id=table_id)
 
 
+def _json_body():
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _user_json(row):
+    return {'id': row['id'], 'nickname': row['nickname'], 'chips': row.get('chips', 1000),
+            'account': bool(row.get('password_hash'))}
+
+
+def _fail(status, code, message):
+    return jsonify({'success': False, 'code': code, 'message': message}), status
+
+
+@app.before_request
+def _csrf_guard():
+    """Every POST to /api/ must carry the session's CSRF token (X-CSRF-Token), which only pages of this site get."""
+    if request.method == 'POST' and request.path.startswith('/api/') and not auth.csrf_ok():
+        return _fail(403, 'csrf', '页面已过期，请刷新后重试')
+
+
+@app.route('/api/me', methods=['GET'])
+def api_me():
+    """Who this session is (or null), and the CSRF token for the page's POSTs."""
+    me = auth.current_user(db)
+    return jsonify({'success': True, 'user': _user_json(me) if me else None, 'csrf': auth.csrf_token(),
+                    'require_accounts': auth.REQUIRE_ACCOUNTS, 'name_claim': auth.NAME_CLAIM})
+
+
 @app.route('/api/join', methods=['POST'])
 def join_game():
-    """加入游戏 - 创建或获取用户"""
+    """Enter with a name that has no password (a guest). A name with a password needs /api/login; a free name of
+    this kind is anyone's while nobody is using it (README: guests)."""
     try:
-        data = request.get_json()
-        nickname = data.get('nickname', '').strip()
-        
+        if auth.REQUIRE_ACCOUNTS:
+            return _fail(403, 'accounts_required', '本服务器需要注册账号，请登录或注册')
+        nickname = (_json_body().get('nickname') or '').strip()
         if not validate_nickname(nickname):
-            return jsonify({
-                'success': False,
-                'message': '昵称无效。请使用2-20个字符，仅包含字母、数字、中文和基本符号。'
-            }), 400
-        
-        # 检查是否已存在该昵称的用户
-        existing_user = db.get_user_by_nickname(nickname)
-        
-        if existing_user:
-            # 用户已存在，返回现有用户信息
-            player_id = existing_user['id']
-            print(f"用户 {nickname} 已存在，ID: {player_id}")
+            return _fail(400, 'bad_nickname', '昵称无效。请使用2-20个字符，仅包含字母、数字、中文和基本符号。')
+        me = auth.current_user(db)
+        made = False
+        if me and me['nickname'] == nickname:
+            row = me
         else:
-            # 创建新用户
-            player_id = db.create_user(nickname)
-            print(f"创建新用户 {nickname}，ID: {player_id}")
-        
-        # 更新用户活动时间
-        db.update_user_activity(player_id)
-        
-        # 获取最新用户信息
-        user_data = db.get_user(player_id)
-        
-        # 创建Player对象（用于游戏逻辑）
-        if player_id not in players:
-            player = Player(player_id, nickname, user_data['chips'])
-            players[player_id] = player
-        
-        return jsonify({
-            'success': True,
-            'player': {
-                'id': player_id,
-                'nickname': nickname,
-                'chips': user_data['chips']
-            }
-        })
-        
+            row = db.get_user_by_nickname(nickname)
+            if row and row.get('password_hash'):
+                return _fail(409, 'login_required', '该昵称已注册账号，请输入密码登录')
+            if row and name_in_live_use(row['id']):
+                return _fail(409, 'name_in_use', '该昵称正在使用中，请换一个')
+            if row is None:
+                row = db.get_user(db.create_user(nickname))
+                made = True
+        db.update_user_activity(row['id'])
+        if not (me and me['id'] == row['id']):
+            auth.login_session(row)
+        if made:
+            session['made'] = row['id']          # created by this session: it may set a password without a claim
+        if row['id'] not in players:
+            players[row['id']] = Player(row['id'], row['nickname'], row['chips'])
+        return jsonify({'success': True, 'player': _user_json(row), 'csrf': auth.csrf_token()})
     except Exception as e:
         print(f"加入游戏失败: {e}")
-        return jsonify({
-            'success': False,
-            'message': '服务器错误，请稍后重试'
-        }), 500
+        return _fail(500, 'server', '服务器错误，请稍后重试')
+
+
+register_limit = auth.RateLimiter(auth.LOGIN_MAX_FAILS * 2, auth.LOGIN_WINDOW_S)
+
+
+@app.route('/api/register', methods=['POST'])
+def api_register():
+    """Set a password on a name: a new name, a name this session created, or (POKER_NAME_CLAIM) an existing name
+    without a password: with an admin's one-time code (code), by being first (open), or never (off)."""
+    try:
+        ip = auth.client_ip()
+        if register_limit.blocked(ip):
+            return _fail(429, 'rate_limited', '尝试次数过多，请稍后再试')
+        register_limit.fail(ip)                     # every attempt counts (registering is not a login)
+        data = _json_body()
+        nickname = (data.get('nickname') or '').strip()
+        password = data.get('password')
+        code = (data.get('claim_code') or '').strip() or None
+        if not validate_nickname(nickname):
+            return _fail(400, 'bad_nickname', '昵称无效。请使用2-20个字符，仅包含字母、数字、中文和基本符号。')
+        if not auth.valid_password(password):
+            return _fail(400, 'bad_password', f'密码长度需在 {auth.PASSWORD_MIN}-{auth.PASSWORD_MAX} 个字符之间')
+        me = auth.current_user(db)
+        row = db.get_user_by_nickname(nickname)
+        if row is None:
+            uid = db.create_user(nickname)
+            if not db.claim_password(uid, auth.hash_password(password)):
+                return _fail(409, 'name_taken', '该昵称已被注册')
+        else:
+            if row.get('password_hash'):
+                return _fail(409, 'name_taken', '该昵称已被注册')
+            own = session.get('made') == row['id']
+            if not own and not auth.claim_allowed(row, code):
+                if auth.NAME_CLAIM == 'off':
+                    return _fail(403, 'claim_off', '旧昵称不能认领，请换一个新昵称注册')
+                return _fail(403, 'claim_code_required', '这个昵称已有人用过；认领需要管理员发的认领码')
+            if name_in_live_use(row['id']) and not (me and me['id'] == row['id']):
+                return _fail(409, 'name_in_use', '该昵称正在使用中')
+            uid = row['id']
+            if not db.claim_password(uid, auth.hash_password(password)):
+                return _fail(409, 'name_taken', '该昵称已被注册')
+        row = db.get_user(uid)
+        old_login = session.get('sn') if me and me['id'] == uid else None
+        auth.login_session(row)                     # new session (rotation); the epoch bump voided older ones
+        if old_login:
+            disconnect_sockets(uid, keep_login=session['sn'])
+        return jsonify({'success': True, 'player': _user_json(row), 'csrf': auth.csrf_token()})
+    except Exception as e:
+        print(f"注册失败: {e}")
+        return _fail(500, 'server', '服务器错误，请稍后重试')
+
+
+@app.route('/api/login', methods=['POST'])
+def api_login():
+    """Log in to an account. 5 failures per (address, name) or 20 per address in 15 minutes -> 429."""
+    try:
+        data = _json_body()
+        nickname = (data.get('nickname') or '').strip()
+        password = data.get('password')
+        ip = auth.client_ip()
+        key = (ip, nickname)
+        if auth.login_limit.blocked(key) or auth.ip_limit.blocked(ip):
+            return _fail(429, 'rate_limited', '尝试次数过多，请稍后再试')
+        row = db.get_account_by_nickname(nickname) if nickname else None
+        if row is None or not auth.password_ok(row.get('password_hash'), password):
+            auth.login_limit.fail(key)
+            auth.ip_limit.fail(ip)
+            return _fail(401, 'bad_credentials', '昵称或密码不正确')
+        auth.login_session(row)
+        db.update_user_activity(row['id'])
+        return jsonify({'success': True, 'player': _user_json(row), 'csrf': auth.csrf_token()})
+    except Exception as e:
+        print(f"登录失败: {e}")
+        return _fail(500, 'server', '服务器错误，请稍后重试')
+
+
+@app.route('/api/logout', methods=['POST'])
+def api_logout():
+    """End this session (and its sockets). everywhere=true: every session of the user."""
+    me = auth.current_user(db)
+    login = session.get('sn')
+    everywhere = bool(_json_body().get('everywhere'))
+    auth.logout_session()
+    if me:
+        if everywhere:
+            db.bump_session_epoch(me['id'])
+            disconnect_sockets(me['id'])
+        elif login:
+            disconnect_sockets(me['id'], only_login=login)
+    return jsonify({'success': True, 'csrf': auth.csrf_token()})
+
+
+@app.route('/api/password', methods=['POST'])
+@auth.require_user(db)
+def api_password():
+    """Change the password of the logged-in account. Every other session of the user ends."""
+    me = auth.current_user(db)
+    data = _json_body()
+    if not me.get('password_hash'):
+        return _fail(400, 'no_account', '请先注册')
+    if not auth.password_ok(me['password_hash'], data.get('old_password')):
+        ip = auth.client_ip()
+        auth.login_limit.fail((ip, me['nickname']))
+        return _fail(403, 'bad_credentials', '原密码不正确')
+    if not auth.valid_password(data.get('new_password')):
+        return _fail(400, 'bad_password', f'密码长度需在 {auth.PASSWORD_MIN}-{auth.PASSWORD_MAX} 个字符之间')
+    db.set_password(me['id'], auth.hash_password(data['new_password']))
+    auth.login_session(db.get_user(me['id']))
+    disconnect_sockets(me['id'], keep_login=session['sn'])
+    return jsonify({'success': True, 'csrf': auth.csrf_token()})
 
 
 @app.route('/api/tables', methods=['GET'])
@@ -1038,9 +1228,20 @@ def get_showdown_history(table_id):
         }), 500
 
 
+def _own_id_or_403(player_id):
+    me = auth.current_user(db)
+    if player_id and player_id != me['id']:
+        return _fail(403, 'forbidden', '只能查看自己的数据')
+    return None
+
+
 @app.route('/api/player_showdown_summary/<player_id>', methods=['GET'])
+@auth.require_user(db)
 def get_player_showdown_summary(player_id):
-    """获取玩家摊牌统计摘要"""
+    """获取玩家摊牌统计摘要（只能查看自己的）"""
+    denied = _own_id_or_403(player_id)
+    if denied:
+        return denied
     try:
         from game_logger import game_logger
         
@@ -1108,8 +1309,12 @@ def get_player_showdown_summary(player_id):
 
 
 @app.route('/api/player_showdown_history/<player_id>', methods=['GET'])
+@auth.require_user(db)
 def get_player_showdown_history(player_id):
-    """获取玩家摊牌历史记录"""
+    """获取玩家摊牌历史记录（只能查看自己的）"""
+    denied = _own_id_or_403(player_id)
+    if denied:
+        return denied
     try:
         from game_logger import game_logger
         limit = request.args.get('limit', 10, type=int)
@@ -1165,14 +1370,18 @@ def get_player_showdown_history(player_id):
 
 
 @app.route('/api/card_tracking', methods=['POST'])
+@auth.require_user(db)
 @locked_table(_json_table_id)
 def api_card_tracking():
-    """记牌助手API，仅有权限账号可用"""
+    """记牌助手API，仅有权限账号可用（玩家 = 本会话的用户）"""
     try:
-        data = request.get_json() or {}
+        data = _json_body()
         table_id = data.get('table_id')
-        player_id = data.get('player_id')
-        if not table_id or not player_id:
+        denied = _own_id_or_403(data.get('player_id'))
+        if denied:
+            return denied
+        player_id = auth.current_user(db)['id']
+        if not table_id:
             return jsonify({'success': False, 'message': '参数缺失'}), 400
 
         # 校验玩家是否有权限
@@ -1196,14 +1405,18 @@ def api_card_tracking():
 
 
 @app.route('/api/win_probability', methods=['POST'])
+@auth.require_user(db)
 @locked_table(_json_table_id)
 def api_win_probability():
-    """胜率计算API，仅纯人机练习时可用"""
+    """胜率计算API，仅纯人机练习时可用（玩家 = 本会话的用户）"""
     try:
-        data = request.get_json() or {}
+        data = _json_body()
         table_id = data.get('table_id')
-        player_id = data.get('player_id')
-        if not table_id or not player_id:
+        denied = _own_id_or_403(data.get('player_id'))
+        if denied:
+            return denied
+        player_id = auth.current_user(db)['id']
+        if not table_id:
             return jsonify({'success': False, 'message': '参数缺失'}), 400
 
         # 获取内存中的Table对象
@@ -1230,7 +1443,12 @@ def api_win_probability():
 
 @socketio.on('connect')
 def handle_connect():
-    """客户端连接"""
+    """客户端连接。POKER_REQUIRE_ACCOUNTS: a socket without a logged-in session is refused."""
+    me = auth.current_user(db)
+    if auth.REQUIRE_ACCOUNTS and me is None:
+        return False
+    if me is not None:
+        socket_logins[request.sid] = (me['id'], session.get('sn'))
     try:
         print(f"Client connected: {request.sid}")
         emit('connected', {'session_id': request.sid})
@@ -1243,6 +1461,7 @@ def handle_disconnect():
     """处理玩家断线"""
     try:
         session_id = request.sid
+        socket_logins.pop(session_id, None)
         
         if session_id in player_sessions:
             player_info = player_sessions[session_id]
@@ -1310,15 +1529,29 @@ def handle_disconnect():
 def handle_register_player(data):
     """处理玩家注册"""
     try:
-        nickname = (data.get('nickname') or '').strip() if isinstance(data, dict) else ''
-        if not nickname:
-            emit('error', {'message': '昵称不能为空'})
-            return
-        if not validate_nickname(nickname):
-            # same rule as /api/join: 1-20 chars, CJK / letters / digits / _ - space only
-            emit('error', {'message': '昵称只能包含中文、英文、数字、下划线、连字符和空格，长度1-20个字符'})
-            return
-        
+        # Who this socket is: the session cookie's user if it has one (the nickname sent is ignored); otherwise a
+        # name without a password that is not in live use by another session (auth.py, option B).
+        me = auth.current_user(db)
+        if me is not None:
+            player_data = me
+            nickname = me['nickname']
+        else:
+            nickname = (data.get('nickname') or '').strip() if isinstance(data, dict) else ''
+            if not nickname:
+                emit('error', {'message': '昵称不能为空'})
+                return
+            if not validate_nickname(nickname):
+                # same rule as /api/join: 1-20 chars, CJK / letters / digits / _ - space only
+                emit('error', {'message': '昵称只能包含中文、英文、数字、下划线、连字符和空格，长度1-20个字符'})
+                return
+            player_data = db.get_user_by_nickname(nickname)
+            if player_data and player_data.get('password_hash'):
+                emit('error', {'message': '该昵称已注册账号，请先登录', 'code': 'login_required'})
+                return
+            if player_data and name_in_live_use(player_data['id'], except_sid=request.sid):
+                emit('error', {'message': '该昵称正在使用中，请换一个', 'code': 'name_in_use'})
+                return
+
         # 检查是否已经有相同昵称的玩家在线
         existing_player = None
         for table_id, table in tables.items():
@@ -1328,13 +1561,13 @@ def handle_register_player(data):
                     break
             if existing_player:
                 break
-        
-        # 清理当前会话的重复会话（基于昵称）
+
+        # 清理当前会话的重复会话（同一用户的其他标签页）
         old_sessions_to_remove = []
         for sid, session_info in player_sessions.items():
             if session_info['nickname'] == nickname and sid != request.sid:
                 old_sessions_to_remove.append(sid)
-        
+
         if old_sessions_to_remove:
             print(f"发现玩家 {nickname} 的重复会话，清理旧会话")
             for old_sid in old_sessions_to_remove:
@@ -1345,13 +1578,11 @@ def handle_register_player(data):
                     del session_tables[old_sid]
                 # 不主动断开旧连接：旧页面的客户端会自动重连并重新注册，反过来把新会话挤掉；
                 # 旧会话已从记录中移除，页面关闭时连接会自然断开
-            
+
             print(f"玩家 {nickname} 旧会话已清理")
-        
+
         # 创建或获取玩家数据
-        player_data = db.get_user_by_nickname(nickname)
         if not player_data:
-            # 使用database.py的create_user方法创建用户
             player_id = db.create_user(nickname)
             player_data = db.get_user(player_id)
         

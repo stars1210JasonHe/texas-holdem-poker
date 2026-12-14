@@ -26,7 +26,7 @@ A full-featured, experience-rich online multiplayer Texas Hold'em poker game wit
 这是一个基于Web的实时多人德州扑克游戏平台，支持人机对战、智能辅助、数据分析和沉浸式音效。无论您是德州扑克新手还是资深玩家，都能在这里找到适合的游戏体验。
 
 #### 🎮 在线体验
-- **快速开始**: 无需注册，输入昵称即可开始游戏
+- **快速开始**: 无需注册，输入昵称即可开始游戏（游客）；想保护昵称可设密码注册账号
 - **多人对战**: 支持最多9人同时在线游戏
 - **智能AI**: 提供不同难度的机器人对手
 - **实时互动**: WebSocket实现低延迟实时通信
@@ -191,11 +191,36 @@ table-music.mp3    # 游戏桌音乐
 action-music.mp3   # 紧张时刻音乐
 ```
 
+#### 账号与服务器设置（环境变量）
+
+**昵称和账号。** 有密码的昵称是**账号**，只有登录了它的浏览器（会话 cookie）能用。没有密码的昵称是**游客**昵称：
+⚠️ **游客昵称不受保护：昵称空闲时，谁输入它，谁就用它的筹码**（和没有账号时一样）。昵称正在使用时（有连接，或坐在一手没结算的牌里、
+或在进行中的锦标赛里）别人不能用；同一浏览器刷新、断线重连不受影响。想保护昵称就在主页填密码注册。
+
+| 变量 | 默认 | 作用 |
+|------|------|------|
+| `POKER_REQUIRE_ACCOUNTS` | `0` | `1` = 不允许游客，必须登录（公开部署时用） |
+| `POKER_NAME_CLAIM` | `code` | 已有的无密码昵称怎么变成账号：`code` 要管理员给的一次性认领码；`open` 谁先设密码归谁；`off` 不能认领 |
+| `POKER_SECRET_KEY` | 自动生成 | 会话签名密钥；不设则生成一次存在数据目录的 `secret_key`，重启后登录仍有效 |
+| `POKER_COOKIE_SECURE` | `0` | `1` = 会话 cookie 只走 https |
+| `POKER_ALLOWED_ORIGINS` | 同源 | 除本站外，还允许打开游戏 socket 的网页来源（逗号分隔；本站始终允许），`*` = 任何来源 |
+| `POKER_LOGIN_MAX_FAILS` / `POKER_LOGIN_WINDOW_S` | `5` / `900` | 登录失败限流（每个地址+昵称；每个地址 ×4） |
+| `POKER_ABSENT_TOURNAMENT` | `blind_off` | 锦标赛里不在线的玩家：`blind_off` 照常发牌、交盲注，自动过牌/弃牌，直到回来或输光；`eliminate` 超时后离开 |
+| `POKER_RESTORE_ABSENT_TIMEOUT` | `300` | `eliminate` 模式：重启后没回来的玩家多少秒后离开（`0` = 不离开） |
+| `POKER_RECONNECT_GRACE` | `30` | 断线后保留座位的秒数（现金桌，及 `eliminate` 模式） |
+| `POKER_DATA_DIR` / `POKER_DB_PATH` | 启动目录 | SQLite 文件所在目录 / 主库路径（解析为绝对路径） |
+| `POKER_BACKUP_DIR` / `POKER_BACKUP_INTERVAL_H` / `POKER_BACKUP_KEEP` | `<数据目录>/backups` / `24` / `7` | 每日备份（`0` = 关闭）及保留份数 |
+
+管理命令（在服务器上、同一数据目录下运行）：
+```bash
+python manage.py claim-code 昵称        # 打印一次性认领码（7 天有效），交给昵称的真正主人
+python manage.py reset-password 昵称    # 清除密码、结束它的所有登录，并打印新的认领码
+```
+
 ### ⚠️ 已知限制
 
-- **身份只靠昵称**：没有账号密码。用一个在线玩家的昵称登录会接管他的会话。适合朋友之间或局域网里玩，不适合公开部署后让陌生人进。
-- **重启后长时间不回来的真人**：服务器重启后真人以「断线」状态恢复，不发牌也不淘汰，但没有超时移除。如果他和另一名玩家是最后两个有筹码的人，锦标赛会停住。
-- **多线程模式**（`POKER_ASYNC_MODE=threading`）下，同一玩家同时发出两个行动可能都通过轮次检查。默认的 eventlet 模式在检查和改动之间不切换任务，按代码推断不受影响（未实测）。
+- **游客昵称不受保护**：昵称空闲时，谁输入它，谁就用它的筹码（见上面「账号与服务器设置」）。要保护就注册账号。
+- **登录限流在内存里**：重启后清零；在反向代理后面时，限流按代理的地址算。
 
 ### 📞 联系方式
 
@@ -211,7 +236,7 @@ action-music.mp3   # 紧张时刻音乐
 This is a web-based real-time multiplayer Texas Hold'em poker game platform that supports human-AI battles, intelligent assistance, data analysis, and immersive audio effects. Whether you're a Texas Hold'em beginner or veteran player, you can find a suitable gaming experience here.
 
 #### 🎮 Online Experience
-- **Quick Start**: No registration required, just enter a nickname to start playing
+- **Quick Start**: No registration required, just enter a nickname to start playing (as a guest); set a password to register and protect the name
 - **Multiplayer Battles**: Support up to 9 players online simultaneously
 - **Smart AI**: Provides robot opponents of different difficulty levels
 - **Real-time Interaction**: WebSocket enables low-latency real-time communication
@@ -382,6 +407,34 @@ table-music.mp3    # Game table music
 action-music.mp3   # Tense moment music
 ```
 
+#### Accounts and server settings (environment)
+
+**Names and accounts.** A name with a password is an **account**: only a browser logged in to it (session cookie)
+can use it. A name without a password is a **guest** name. ⚠️ **A guest name is not protected: while it is free,
+whoever types it uses its chips** (as before accounts existed). While it is in use (connected, or seated in an
+unsettled hand or a running tournament) nobody else can take it; a refresh or a reconnect from the same browser
+still works. To protect a name, register it with a password on the start page.
+
+| Variable | Default | What it does |
+|----------|---------|--------------|
+| `POKER_REQUIRE_ACCOUNTS` | `0` | `1` = no guests; everyone logs in (public servers) |
+| `POKER_NAME_CLAIM` | `code` | how an existing name without a password becomes an account: `code` = with a one-time code from the admin; `open` = whoever sets a password first; `off` = not at all |
+| `POKER_SECRET_KEY` | generated | session signing key; unset = generated once and kept in `secret_key` in the data dir, so logins survive a restart |
+| `POKER_COOKIE_SECURE` | `0` | `1` = session cookie over https only |
+| `POKER_ALLOWED_ORIGINS` | same origin | page origins allowed to open the game socket in addition to the server's own (comma-separated; the own origin is always allowed); `*` = any |
+| `POKER_LOGIN_MAX_FAILS` / `POKER_LOGIN_WINDOW_S` | `5` / `900` | login failures allowed per address+name (×4 per address) per window |
+| `POKER_ABSENT_TOURNAMENT` | `blind_off` | an absent tournament player: `blind_off` = dealt in, posts blinds, checked/folded automatically until back or bust; `eliminate` = leaves after a timeout |
+| `POKER_RESTORE_ABSENT_TIMEOUT` | `300` | `eliminate`: seconds a player restored after a restart has to come back (`0` = never removed) |
+| `POKER_RECONNECT_GRACE` | `30` | seconds a disconnected player keeps the seat (cash tables, and `eliminate` mode) |
+| `POKER_DATA_DIR` / `POKER_DB_PATH` | start folder | folder of the SQLite files / path of the main database (made absolute) |
+| `POKER_BACKUP_DIR` / `POKER_BACKUP_INTERVAL_H` / `POKER_BACKUP_KEEP` | `<data dir>/backups` / `24` / `7` | daily backup (`0` = off) and copies kept |
+
+Admin commands (on the server, in the same data directory):
+```bash
+python manage.py claim-code NAME       # print a one-time claim code (valid 7 days) for the name's real owner
+python manage.py reset-password NAME   # remove the password, end its logins, print a new claim code
+```
+
 ### 🚀 Deployment Guide
 
 #### Development Environment
@@ -428,14 +481,10 @@ server {
 
 ### ⚠️ Known limitations
 
-- **Identity is the nickname only**: there are no accounts or passwords. Logging in with an online player's
-  nickname takes over their session. Fine among friends or on a LAN; not for a public server open to strangers.
-- **Humans who never return after a restart**: after a server restart humans come back as disconnected (not dealt
-  in, not eliminated) with no timeout. If such a player and one other are the last two with chips, a tournament
-  stalls.
-- **Threading mode** (`POKER_ASYNC_MODE=threading`): two simultaneous actions from the same player can both pass
-  the turn check. The default eventlet mode does not switch tasks between the check and the change, so by reading
-  the code it is not affected (not tested).
+- **Guest names are not protected**: while a guest name is free, whoever types it uses its chips (see "Accounts
+  and server settings"). Register an account to protect a name.
+- **Login rate limits live in memory**: they reset on a restart, and behind a reverse proxy they count the proxy's
+  address.
 
 ### 🤝 Contributing
 

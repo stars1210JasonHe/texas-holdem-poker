@@ -95,8 +95,21 @@ def _migration_2(cursor):
         cursor.execute("ALTER TABLE tables ADD COLUMN variant_options TEXT")
 
 
+def _migration_3(cursor):
+    """Accounts (WS5). password_hash NULL = a name without a password (a guest, or a name from before accounts).
+    session_epoch: bumped by a password change or log-out-everywhere; a session cookie carrying an older epoch is
+    void. claim_code_*: a one-time code an admin issued for this name (POKER_NAME_CLAIM=code), stored as a hash."""
+    cursor.execute("PRAGMA table_info(users)")
+    have = {row[1] for row in cursor.fetchall()}
+    for name, ddl in (('password_hash', 'TEXT'), ('session_epoch', 'INTEGER NOT NULL DEFAULT 0'),
+                      ('claim_code_hash', 'TEXT'), ('claim_code_expires', 'REAL')):
+        if name not in have:
+            cursor.execute(f"ALTER TABLE users ADD COLUMN {name} {ddl}")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_nickname ON users(nickname)")
+
+
 # (version, function(cursor)) in ascending order. Add a new entry for every schema change; never edit a released one.
-MIGRATIONS = [(1, _migration_1), (2, _migration_2)]
+MIGRATIONS = [(1, _migration_1), (2, _migration_2), (3, _migration_3)]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 
 
@@ -219,6 +232,58 @@ class PokerDatabase:
                 return dict(row)
             return None
     
+    def get_account_by_nickname(self, nickname: str) -> Optional[Dict]:
+        """The account (a users row with a password) of this name, or None."""
+        with self.get_connection() as conn:
+            row = conn.execute('SELECT * FROM users WHERE nickname = ? AND password_hash IS NOT NULL '
+                               'ORDER BY created_at LIMIT 1', (nickname,)).fetchone()
+            return dict(row) if row else None
+
+    def set_password(self, user_id: str, password_hash: str) -> int:
+        """Set the password and bump the session epoch (every older session of this user is void). Clears any
+        claim code. Returns the new epoch."""
+        with self.lock:
+            with self.get_connection() as conn:
+                conn.execute('UPDATE users SET password_hash = ?, session_epoch = session_epoch + 1, '
+                             'claim_code_hash = NULL, claim_code_expires = NULL WHERE id = ?',
+                             (password_hash, user_id))
+                conn.commit()
+                return conn.execute('SELECT session_epoch FROM users WHERE id = ?', (user_id,)).fetchone()[0]
+
+    def claim_password(self, user_id: str, password_hash: str) -> bool:
+        """Set the first password of a name that has none. False if it got one meanwhile (two claims at once: the
+        first wins)."""
+        with self.lock:
+            with self.get_connection() as conn:
+                cur = conn.execute('UPDATE users SET password_hash = ?, session_epoch = session_epoch + 1, '
+                                   'claim_code_hash = NULL, claim_code_expires = NULL '
+                                   'WHERE id = ? AND password_hash IS NULL', (password_hash, user_id))
+                conn.commit()
+                return cur.rowcount == 1
+
+    def bump_session_epoch(self, user_id: str) -> int:
+        """Log out everywhere: every session of this user is void. Returns the new epoch."""
+        with self.lock:
+            with self.get_connection() as conn:
+                conn.execute('UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ?', (user_id,))
+                conn.commit()
+                return conn.execute('SELECT session_epoch FROM users WHERE id = ?', (user_id,)).fetchone()[0]
+
+    def reset_password(self, user_id: str) -> None:
+        """Admin: remove the password (the name is claimable again) and end every session of the user."""
+        with self.lock:
+            with self.get_connection() as conn:
+                conn.execute('UPDATE users SET password_hash = NULL, session_epoch = session_epoch + 1 '
+                             'WHERE id = ?', (user_id,))
+                conn.commit()
+
+    def set_claim_code(self, user_id: str, code_hash: Optional[str], expires: Optional[float]) -> None:
+        with self.lock:
+            with self.get_connection() as conn:
+                conn.execute('UPDATE users SET claim_code_hash = ?, claim_code_expires = ? WHERE id = ?',
+                             (code_hash, expires, user_id))
+                conn.commit()
+
     def get_user_by_nickname(self, nickname: str) -> Optional[Dict]:
         """根据昵称获取用户信息"""
         with self.get_connection() as conn:

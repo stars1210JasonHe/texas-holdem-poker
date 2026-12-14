@@ -1,6 +1,7 @@
 """/api/win_probability only answers for a human seated at the table (review finding #10).
 Before: any player_id was accepted, so in a practice room a bot's id returned the equity of the bot's hidden
-hole cards. Runs app.py in-process with Flask's test client in a temp cwd (app.py opens SQLite by relative path).
+hole cards. Since WS5 the player is the session's: another id (a bot's, a made-up one) is 403 before any table
+lookup. Runs app.py in-process with Flask's test client in a temp cwd (app.py opens SQLite by relative path).
 """
 import json, os, subprocess, sys, textwrap
 
@@ -14,7 +15,12 @@ SCRIPT = textwrap.dedent('''
     _s = time.sleep; time.sleep = lambda s: _s(min(s, 0.02) if s < 10 else s)
     with contextlib.redirect_stdout(io.StringIO()):
         import app as A
-    c = A.socketio.test_client(A.app)
+    web = A.app.test_client()          # the human's browser: a session cookie (WS5), its socket carries it
+    with contextlib.redirect_stdout(io.StringIO()):
+        tok = web.get('/api/me').get_json()['csrf']
+        web.post('/api/join', json={'nickname': 'WpHuman'}, headers={'X-CSRF-Token': tok})
+        tok = web.get('/api/me').get_json()['csrf']
+    c = A.socketio.test_client(A.app, flask_test_client=web)
     with contextlib.redirect_stdout(io.StringIO()):
         c.emit('register_player', {'nickname': 'WpHuman'})
     me = next(e['args'][0]['player_id'] for e in c.get_received() if e['name'] == 'register_response')
@@ -30,11 +36,11 @@ SCRIPT = textwrap.dedent('''
         _s(0.02); c.get_received()
         if t.hand_in_progress(): break
     bot = next(p.id for p in t.players if p.is_bot)
-    web = A.app.test_client()
     out = {}
     for name, pid in (('human', me), ('bot', bot), ('stranger', 'nope')):
         with contextlib.redirect_stdout(io.StringIO()):
-            r = web.post('/api/win_probability', json={'table_id': tid, 'player_id': pid})
+            r = web.post('/api/win_probability', json={'table_id': tid, 'player_id': pid},
+                         headers={'X-CSRF-Token': tok})
         out[name] = r.status_code
     print('RESULT ' + json.dumps(out), flush=True)
     os._exit(0)

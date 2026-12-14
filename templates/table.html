@@ -573,6 +573,13 @@
         
         // 监听错误
         socket.on('error', function(data) {
+            if (data && (data.code === 'login_required' || data.code === 'name_in_use')) {
+                // this name needs its password, or someone else is using it: back to the start page
+                localStorage.removeItem('poker_player');
+                showNotification(data.message, 'error');
+                setTimeout(() => { location.href = '/'; }, 1500);
+                return;
+            }
             console.error('❌ 连接错误:', data);
             showNotification(data.message || '连接错误', 'error');
         });

@@ -97,7 +97,28 @@ class GameLogger:
                 metadata TEXT
             )
         ''')
-        
+
+        # 摊牌详细记录表 (created here, not only when the first showdown is written: the per-player showdown
+        # APIs read it and answered 500 'no such table' on a database that had none yet)
+        cursor.execute('''
+            CREATE TABLE IF NOT EXISTS showdown_details (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                hand_id INTEGER NOT NULL,
+                player_id TEXT NOT NULL,
+                nickname TEXT NOT NULL,
+                is_bot BOOLEAN NOT NULL,
+                hole_cards TEXT NOT NULL,
+                hand_rank TEXT NOT NULL,
+                hand_description TEXT NOT NULL,
+                rank_position INTEGER NOT NULL,
+                result TEXT NOT NULL,
+                winnings INTEGER NOT NULL,
+                final_chips INTEGER NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (hand_id) REFERENCES hands (id)
+            )
+        ''')
+
         conn.commit()
         conn.close()
         print(f"📊 游戏日志数据库初始化完成: {self.db_path}")

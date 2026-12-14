@@ -32,6 +32,34 @@
                     <p class="text-xs text-gray-400 mt-1" data-i18n="支持中文、英文、数字和常用符号">支持中文、英文、数字和常用符号</p>
                 </div>
 
+                <div>
+                    <label for="password" class="block text-sm font-medium text-gray-300 mb-2" data-i18n="密码（可选）">
+                        密码（可选）
+                    </label>
+                    <input type="password" id="password" name="password" maxlength="128" autocomplete="current-password"
+                        class="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-white placeholder-gray-400"
+                        placeholder="不填 = 游客；填写后可登录或注册账号" data-i18n-placeholder="不填 = 游客；填写后可登录或注册账号">
+                    <p class="text-xs text-gray-400 mt-1" data-i18n="游客昵称不受保护：昵称空闲时，任何人输入它都会用到它的筹码。设置密码可保护昵称。">游客昵称不受保护：昵称空闲时，任何人输入它都会用到它的筹码。设置密码可保护昵称。</p>
+                </div>
+
+                <div id="claimBox" class="hidden">
+                    <label for="claimCode" class="block text-sm font-medium text-gray-300 mb-2" data-i18n="认领码">认领码</label>
+                    <input type="text" id="claimCode" maxlength="64"
+                        class="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-400"
+                        placeholder="管理员提供的认领码" data-i18n-placeholder="管理员提供的认领码">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <button type="button" id="loginBtn"
+                        class="w-full bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-4 rounded-lg">
+                        <span data-i18n="登录">登录</span>
+                    </button>
+                    <button type="button" id="registerBtn"
+                        class="w-full bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-4 rounded-lg">
+                        <span data-i18n="注册 / 设置密码">注册 / 设置密码</span>
+                    </button>
+                </div>
+
                 <button 
                     type="submit" 
                     id="joinBtn"
@@ -85,14 +113,10 @@
         const nicknameInput = document.getElementById('nickname');
         const joinBtn = document.getElementById('joinBtn');
 
-        // 检查是否已有保存的玩家信息
-        const savedPlayer = localStorage.getItem('poker_player');
-        if (savedPlayer) {
-            const player = JSON.parse(savedPlayer);
-            // 如果已有玩家信息，直接跳转到大厅
-            location.href = '/lobby';
-            return;
-        }
+        // 已登录（会话 cookie）→ 直接进大厅；只有本地保存的游客昵称 → 先用它换一个会话
+        resumeSession();
+        document.getElementById('loginBtn').addEventListener('click', () => accountAction('/api/login'));
+        document.getElementById('registerBtn').addEventListener('click', () => accountAction('/api/register'));
 
         // 输入框回车事件
         nicknameInput.addEventListener('keypress', function(e) {
@@ -119,6 +143,60 @@
         nicknameInput.focus();
     });
 
+    function enterLobby(player, csrf) {
+        if (csrf) setCsrfToken(csrf);
+        const playerInfo = { id: player.id, nickname: player.nickname, chips: player.chips };
+        localStorage.setItem('poker_player', JSON.stringify(playerInfo));
+        currentPlayer = playerInfo;
+        showNotification(I18N.t('欢迎，{0}！', player.nickname), 'success');
+        setTimeout(() => { location.href = '/lobby'; }, 600);
+    }
+
+    async function postJson(url, body) {
+        const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify(body) });
+        let data = {};
+        try { data = await response.json(); } catch (e) { /* not JSON */ }
+        if (data.csrf) setCsrfToken(data.csrf);
+        return { status: response.status, data: data };
+    }
+
+    async function resumeSession() {
+        try {
+            const me = await (await fetch('/api/me')).json();
+            if (me.csrf) setCsrfToken(me.csrf);
+            if (me.user) { enterLobby(me.user); return; }
+            const saved = localStorage.getItem('poker_player');
+            if (!saved) return;
+            const nickname = JSON.parse(saved).nickname;
+            const r = await postJson('/api/join', { nickname: nickname });
+            if (r.data.success) { enterLobby(r.data.player); return; }
+            localStorage.removeItem('poker_player');
+            document.getElementById('nickname').value = nickname;
+            if (r.data.message) showNotification(r.data.message, 'warning');
+            if (r.data.code === 'login_required') document.getElementById('password').focus();
+        } catch (e) {
+            console.log('resumeSession failed', e);
+        }
+    }
+
+    // 登录 / 注册（设置密码）
+    async function accountAction(url) {
+        const nickname = document.getElementById('nickname').value.trim();
+        const password = document.getElementById('password').value;
+        if (!nickname || !password) {
+            showNotification(I18N.t('请输入昵称和密码'), 'warning');
+            return;
+        }
+        const body = { nickname: nickname, password: password };
+        const code = document.getElementById('claimCode').value.trim();
+        if (code) body.claim_code = code;
+        const r = await postJson(url, body);
+        if (r.data.success) { enterLobby(r.data.player); return; }
+        if (r.data.code === 'claim_code_required') document.getElementById('claimBox').classList.remove('hidden');
+        showNotification(r.data.message || I18N.t('操作失败'), 'error');
+    }
+
     // 处理加入游戏
     async function handleJoinGame() {
         const nickname = document.getElementById('nickname').value.trim();
@@ -138,18 +216,17 @@
         joinBtn.disabled = true;
         joinBtn.innerHTML = '<span class="animate-spin mr-2">⚪</span>' + I18N.t('加入中...');
 
-        try {
-            const response = await fetch('/api/join', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    nickname: nickname
-                })
-            });
+        if (document.getElementById('password').value) {
+            // a password was typed: log in (or say what to do)
+            joinBtn.disabled = false;
+            joinBtn.innerHTML = '<span>' + I18N.t('进入大厅') + '</span>';
+            return accountAction('/api/login');
+        }
 
-            const data = await response.json();
+        try {
+            const r = await postJson('/api/join', { nickname: nickname });
+            const data = r.data;
+            if (data.code === 'login_required') document.getElementById('password').focus();
 
             if (data.success) {
                 // 保存玩家信息（使用新的数据结构）
