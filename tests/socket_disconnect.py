@@ -96,7 +96,7 @@ def offline_before_next_hand():
 
 def allin_removal_waits_for_hand():
     """The grace period expires while the player is all-in and the hand is still running: they must stay seated
-    (they are owed a share of the pot) and be removed only once the hand is over. A second human holds the action
+    (they are owed a share of the pot), however long the hand takes, and be removed once the hand is settled. A second human holds the action
     so the hand stays open (with bots only, the disconnect lets them finish the hand at once)."""
     global GRACE
     a = A.socketio.test_client(A.app)
@@ -141,8 +141,14 @@ def allin_removal_waits_for_hand():
     # 16 s: past the old 600-step cap (each 1 s sleep is 0.02 s here, so the cap ran out after about 12 s)
     _real_sleep(16)
     during = t.get_player(ida) is not None and t.hand_in_progress()
-    t.game_stage = A.GameStage.FINISHED       # the hand settles
-    _real_sleep(1.5)
+    # the hand settles for real (B folds): the server removes the absent all-in player when the hand ends
+    with contextlib.redirect_stdout(io.StringIO()):
+        b.emit('player_action', {'action': 'fold', 'amount': 0})
+    for _ in range(250):
+        _real_sleep(0.02)
+        b.get_received()
+        if t.get_player(ida) is None:
+            break
     after = t.get_player(ida) is not None
     GRACE = None
     return {'seated_during_hand': during, 'seated_after_hand': after}

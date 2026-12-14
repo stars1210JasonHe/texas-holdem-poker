@@ -194,6 +194,21 @@ def depart_table(table_id: str, player_id: str) -> None:
     socketio.emit('stats_update', {'online_players': len(player_sessions), 'active_tables': len(tables)})
 
 
+# table_id -> player ids whose reconnect grace expired while they were all-in: removed in handle_hand_end
+pending_departures: Dict[str, set] = {}
+
+
+def depart_pending(table_id: str) -> None:
+    """After a hand is settled: remove the players recorded in pending_departures who are still offline."""
+    for pid in list(pending_departures.pop(table_id, ())):
+        if any(isinstance(s, dict) and s.get('player_id') == pid for s in list(player_sessions.values())):
+            continue   # reconnected meanwhile
+        try:
+            depart_table(table_id, pid)
+        except Exception as e:
+            print(f"❌ 移除断线全下玩家失败: {e}")
+
+
 def hand_unsettled(table) -> bool:
     """A hand has been dealt and its pot not yet awarded (includes SHOWDOWN, unlike hand_in_progress)."""
     return table.game_stage not in (GameStage.WAITING, GameStage.FINISHED)
@@ -1050,16 +1065,11 @@ def handle_disconnect():
                     for table_id, table in list(tables.items()):
                         players_to_remove = [p for p in table.players if p.id == player_id]
                         for player in players_to_remove:
-                            # all-in: still owed a share of the pot, so wait until this hand is settled
-                            while (hand_unsettled(table) and player.status == PlayerStatus.ALL_IN
-                                   and tables.get(table_id) is table
-                                   and not any(s.get('player_id') == player_id
-                                               for s in list(player_sessions.values()))):
-                                time.sleep(1)
-                            if any(s.get('player_id') == player_id for s in list(player_sessions.values())):
-                                continue   # came back meanwhile
-                            if tables.get(table_id) is not table or table.get_player(player.id) is None:
-                                continue   # table closed or player already gone
+                            # all-in: still owed a share of the pot. handle_hand_end removes them once the
+                            # hand is settled (no time limit, and no thread waiting on a stalled table)
+                            if hand_unsettled(table) and player.status == PlayerStatus.ALL_IN:
+                                pending_departures.setdefault(table_id, set()).add(player.id)
+                                continue
                             table.remove_player(player.id)
                             db.leave_table(table_id, player.id)  # 从数据库移除
                             socketio.emit('player_left', {
@@ -2518,8 +2528,8 @@ def handle_hand_end(table_id, winner, showdown_info):
         else:
             print("🎯 没有获胜者信息")
         
-        # 如果还没有找到获胜者，强制创建一个
-        if not winner_player:
+        # 如果还没有找到获胜者，强制创建一个（结算出错、全部退回时没有获胜者）
+        if not winner_player and not showdown_info.get('settlement_error'):
             print("⚠️ 没有获胜者信息，创建默认获胜者")
             if table.players:
                 # 找筹码最多的玩家
@@ -2532,6 +2542,7 @@ def handle_hand_end(table_id, winner, showdown_info):
             winner_id = winner_player.id if winner_player else None
             winner_nickname = winner_player.nickname if winner_player else None
             winning_amount = (showdown_info['winners'][0]['amount'] if showdown_info.get('winners')
+                              else 0 if showdown_info.get('settlement_error')
                               else showdown_info.get('pot', table.pot))
             community_cards = [card.to_dict() for card in table.community_cards]
             
@@ -2616,6 +2627,12 @@ def handle_hand_end(table_id, winner, showdown_info):
         
         socketio.emit('hand_ended', hand_ended_data, room=table_id)
         
+        # players whose reconnect grace expired while all-in leave now that the hand is settled
+        if pending_departures.get(table_id):
+            depart_pending(table_id)
+            if tables.get(table_id) is not table:
+                return   # the room was closed
+
         # 检查是否还有足够玩家继续游戏
         active_players = [p for p in table.players if p.chips > 0]
         if len(active_players) < 2:

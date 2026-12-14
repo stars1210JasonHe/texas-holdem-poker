@@ -1118,7 +1118,10 @@ class Table:
         refunding each total_bet returns exactly what was put in."""
         participants = list(self._participants())
         chips_before = {p.id: p.chips for p in participants}
+        status_before = {p.id: p.status for p in participants}
         pot_before = self.pot
+        t = self.tournament
+        tour_before = (list(t.bust_order), t.winner, t.finished, getattr(t, 'last_eliminated', None)) if t else None
         try:
             return self._settle_hand()
         except Exception as e:
@@ -1126,9 +1129,21 @@ class Table:
             traceback.print_exc()
             for p in participants:
                 p.chips = chips_before[p.id] + p.total_bet
+                p.status = status_before[p.id]
+            if t is not None:
+                t.bust_order, t.winner, t.finished, t.last_eliminated = tour_before
             refunded = sum(p.total_bet for p in participants)
             if refunded != pot_before:
-                print(f"⚠️ 退回 {refunded} 与底池 {pot_before} 不一致")
+                # total_bet is not restored after a server restart: split what is not accounted for, so no chip
+                # disappears
+                seated = [p for p in participants if p in self.players] or list(self.players)
+                rest = pot_before - refunded
+                print(f"⚠️ 退回 {refunded} 与底池 {pot_before} 不一致，差额 {rest} 平分")
+                if seated and rest > 0:
+                    share, extra = divmod(rest, len(seated))
+                    for i, p in enumerate(seated):
+                        p.chips += share + (1 if i < extra else 0)
+                    refunded = pot_before
             self.pot = 0
             self.game_stage = GameStage.FINISHED
             return {

@@ -51,3 +51,59 @@ def test_normal_settlement_conserves_chips(table):
     play_to_settlement(table)
     assert table.game_stage == GameStage.FINISHED
     assert sum(p.chips for p in table.players) == sum(STACKS)
+
+
+def tournament_table():
+    from poker_engine.tournament import Tournament
+    t = Table('tt', 'tt', small_blind=10, big_blind=20, max_players=3, initial_chips=1000,
+              tournament=Tournament(1000, [(10, 20), (20, 40)], 5))
+    for i, s in enumerate(STACKS):
+        t.add_player(Player('q%d' % i, 'Q%d' % i, s))
+    return t
+
+
+def test_tournament_hand_without_error_busts_players():
+    # control: the same tournament hand without the error does bust players and record them
+    t = tournament_table()
+    play_to_settlement(t)
+    assert t.tournament.bust_order, 'no elimination: the restore test below would prove nothing'
+
+
+def test_error_after_settlement_work_restores_statuses_and_tournament(monkeypatch):
+    # the settlement finishes its work (chips paid, BROKE set, eliminations and the winner recorded) and only
+    # then raises: everything it changed must be undone, not only chips and pot
+    t = tournament_table()
+    inner = '_settle_hand' if hasattr(Table, '_settle_hand') else '_determine_winner'
+    orig = getattr(Table, inner)
+
+    def late(self):
+        orig(self)
+        raise RuntimeError('injected failure after settlement')
+
+    monkeypatch.setattr(Table, inner, late)
+    try:
+        play_to_settlement(t)
+    except RuntimeError:
+        pass
+    assert [p.chips for p in t.players] == [1000, 1000, 1000]   # a tournament starts everyone on its stack
+    assert all(p.status.value != 'broke' for p in t.players), [p.status.value for p in t.players]
+    assert t.tournament.bust_order == [] and not t.tournament.finished and t.tournament.winner is None
+
+
+def test_refund_without_recorded_bets_conserves_chips(table, monkeypatch):
+    # after a server restart total_bet is not restored (0): the pot must still come back in full
+    inner = '_settle_hand' if hasattr(Table, '_settle_hand') else '_determine_winner'
+
+    def boom(self):
+        for p in self.players:
+            p.total_bet = 0
+        raise RuntimeError('injected settlement failure')
+
+    monkeypatch.setattr(Table, inner, boom)
+    try:
+        play_to_settlement(table)
+    except RuntimeError:
+        pass
+    assert table.game_stage == GameStage.FINISHED
+    assert sum(p.chips for p in table.players) == sum(STACKS)
+    assert table.pot == 0
