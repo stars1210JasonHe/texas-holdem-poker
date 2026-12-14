@@ -75,7 +75,7 @@ from table_state_manager import (
     TableStateChange
 )
 from player_persistence import update_player_chips, get_player
-from table_locks import table_lock, locked_table, sleep_unlocked
+from table_locks import table_lock, locked_table, sleep_unlocked, per_player
 from db_config import maybe_backup
 
 
@@ -1392,7 +1392,14 @@ def handle_register_player(data):
         emit('error', {'message': '注册失败，请重试'})
 
 
+def _session_player(*args, **kwargs):
+    """The player id of this socket's session (a registered player), or None."""
+    info = player_sessions.get(request.sid)
+    return info.get('player_id') if isinstance(info, dict) else None
+
+
 @socketio.on('create_table')
+@per_player(_session_player)
 def handle_create_table(data):
     """创建牌桌"""
     try:
@@ -1641,6 +1648,7 @@ def handle_create_table(data):
 
 
 @socketio.on('join_table')
+@per_player(_session_player)
 @locked_table(_data_table_id)
 def handle_join_table(data):
     """加入牌桌"""

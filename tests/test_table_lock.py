@@ -179,3 +179,35 @@ def test_sleep_unlocked_lets_another_thread_in():
         order.append('back')
     t.join(2)
     assert order == ['other', 'back']
+
+
+@pytest.mark.parametrize('mode', ['threading', 'eventlet'])
+def test_two_creates_from_one_player_end_at_one_table(mode):
+    """tests/socket_create_race.py. Before the player lock (d240ccb): both requests passed the 'seated elsewhere'
+    check together in 10 of 10 runs in both modes; in threading mode 9 of 10 then ended with the player at no
+    table (each gave up the other's seat). Under eventlet the seat count happened to end at one."""
+    python = sys.executable
+    env = dict(os.environ, PYTHONUTF8='1', PYTHONIOENCODING='utf-8', POKER_ASYNC_MODE=mode)
+    if mode == 'eventlet':
+        python = os.environ.get('POKER_EVENTLET_PYTHON') or sys.executable
+    with tempfile.TemporaryDirectory() as cwd:
+        r = subprocess.run([python, os.path.join(HERE, 'socket_create_race.py'), '10'], cwd=cwd, env=env,
+                           capture_output=True, encoding='utf-8', errors='replace', timeout=300)
+    lines = [l for l in (r.stdout or '').splitlines() if l.startswith('RESULT ')]
+    assert lines, f'no RESULT (rc={r.returncode}):\n{(r.stderr or "")[-2500:]}'
+    out = json.loads(lines[-1][len('RESULT '):])
+    assert not out['errors'], out['errors']
+    assert all(run['entered'] == 2 for run in out['per_run']), out['per_run']   # both requests were handled
+    assert out['both_in_window'] == 0, out['per_run']     # never both past the check at once (red 10/10, both modes)
+    assert out['seated_not_one'] == 0, out['per_run']
+
+
+def test_player_lock_refused_under_a_table_lock():
+    from table_locks import per_player, table_lock
+    called = []
+    f = per_player(lambda: 'p1')(lambda: called.append(1))
+    f()
+    with table_lock('tl-rule7'):
+        with pytest.raises(RuntimeError):
+            f()
+    assert called == [1]

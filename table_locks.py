@@ -23,6 +23,10 @@ Lock order (deadlock rules):
    socket joined or left a room meanwhile) the lock of the new id is taken instead.
 6. Locks exist only for real tables: the resolvers in app.py return an id only if the table is in memory or in the
    database, so made-up ids sent by a client do not grow the registry.
+7. Seating is serialised per PLAYER: create_table and join_table hold that player's lock (player_lock /
+   @per_player) for the whole request, from the "seated elsewhere?" check to giving up the old seat, so two tabs
+   cannot both pass the check. A player lock is taken FIRST, at handler entry, and never while a table lock is held
+   (per_player raises if one is): order player -> table, never table -> player.
 
 Works in both async modes: under eventlet, threading is monkey-patched before this module is imported, so the
 underlying Lock is a green lock and get_ident() names the green thread.
@@ -151,6 +155,35 @@ def locked_table(resolve):
             if table_id is None:
                 return fn(*args, **kwargs)
             with table_lock(table_id):          # still moving after 3 tries: run under the latest id's lock
+                return fn(*args, **kwargs)
+        return wrapper
+    return deco
+
+
+_player_locks = {}
+
+
+def player_lock(player_id) -> threading.RLock:
+    """The seating lock of one player (rule 7). Only ids of registered players reach here (see app._session_player)."""
+    with _registry_lock:
+        lock = _player_locks.get(player_id)
+        if lock is None:
+            lock = _player_locks[player_id] = threading.RLock()
+        return lock
+
+
+def per_player(resolve):
+    """Decorator: hold the seating lock of the player `resolve(*args, **kwargs)` names for the whole call (rule 7).
+    Must sit OUTSIDE @locked_table. No player id runs the call unlocked (the handler refuses it as before)."""
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            player_id = resolve(*args, **kwargs)
+            if not player_id:
+                return fn(*args, **kwargs)
+            if holding_any():
+                raise RuntimeError('player lock taken while holding a table lock (table_locks rule 7)')
+            with player_lock(player_id):
                 return fn(*args, **kwargs)
         return wrapper
     return deco
