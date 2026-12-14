@@ -2172,7 +2172,11 @@ def handle_vote_next_round(data):
         if not player:
             emit('error', {'message': '玩家不在房间中'})
             return
-        
+
+        if table.hand_in_progress():
+            emit('error', {'message': '本手牌尚未结束，无法投票开始下一轮'})
+            return
+
         # 初始化投票记录
         if table_id not in next_round_votes:
             next_round_votes[table_id] = {}
@@ -2317,7 +2321,8 @@ def handle_restart_game(data):
         if not table.get_player(player_id):
             emit('error', {'message': '您不在该房间中'})
             return
-        if len([p for p in table.players if p.chips > 0]) >= 2:
+        # mid-hand an all-in player has 0 chips behind, so the chip count alone is not "game over"
+        if table.hand_in_progress() or len([p for p in table.players if p.chips > 0]) >= 2:
             emit('error', {'message': '游戏尚未结束，无法重新开始'})
             return
         

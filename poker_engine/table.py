@@ -141,8 +141,15 @@ class Table:
             return self.hand_players
         return [p for p in self._seat_order() if len(p.hole_cards) == self.variant.hole_cards]
     
+    def hand_in_progress(self) -> bool:
+        """A hand is being played (betting not finished). Starting, voting or restarting is refused meanwhile."""
+        return self.game_stage in (GameStage.PRE_FLOP, GameStage.FLOP, GameStage.TURN, GameStage.RIVER)
+
     def start_new_hand(self) -> bool:
         """开始新一手牌：只有在线且有筹码的玩家发牌，筹码为 0 的玩家转为观战（BROKE）"""
+        if self.hand_in_progress():
+            # a hand still being played must be finished first: starting over would drop the pot (chips vanish)
+            return False
         ordered = self._seat_order()
         active_players = [p for p in ordered if p.status != PlayerStatus.DISCONNECTED and p.chips > 0]
         if len(active_players) < 2:
