@@ -9,7 +9,7 @@ from enum import Enum
 from .player import Player, PlayerAction, PlayerStatus
 from .card import Card, Suit, Rank
 from .hand_evaluator import HandEvaluator, HandRank
-from .equity import equity_vs_random, equity_vs_known, preflop_equity, preflop_strength
+from .equity import equity_vs_random, equity_vs_known, preflop_equity
 from .variant import Variant
 import itertools
 import math
@@ -220,7 +220,7 @@ class Bot(Player):
             strength = equity
         else:
             equity = self._preflop_win_rate(num_opponents)
-            strength = preflop_strength(self.hole_cards, self.variant)
+            strength = preflop_equity(self.hole_cards, 1, self.variant)
 
         # 位置调整：后位信息更多，可以打得更宽一些
         position_bonus = {'early': -0.03, 'middle': 0, 'late': 0.03}.get(position, 0)
@@ -280,7 +280,7 @@ class Bot(Player):
         avg_tightness = sum(pr['tightness'] for pr in profiles) / len(profiles)
 
         if preflop:
-            strength = preflop_strength(self.hole_cards, self.variant)
+            strength = preflop_equity(self.hole_cards, 1, self.variant)
             equity = preflop_equity(self.hole_cards, num_opponents, self.variant)
         else:
             equity = equity_vs_random(self.hole_cards, board, num_opponents, 1500, variant=self.variant)['equity']
@@ -356,7 +356,7 @@ class Bot(Player):
         """
         if len(self.hole_cards) != self.variant.hole_cards:
             return 0.0
-        return max(0.0, min(1.0, (preflop_strength(self.hole_cards, self.variant) - 0.30) / 0.55))
+        return max(0.0, min(1.0, (preflop_equity(self.hole_cards, 1, self.variant) - 0.30) / 0.55))
 
     def _preflop_win_rate(self, num_opponents: int) -> float:
         """翻牌前对 num_opponents 名随机对手的真实胜率"""

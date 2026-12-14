@@ -145,8 +145,7 @@ python app.py
   强制下注：**每人交前注 + 按钮位下一个按钮盲**（Triton 式）。房间的「小盲」设置即前注额，「大盲」即按钮盲额。
   翻牌前从按钮左手第一位开始行动，按钮最后行动（有选择权）；翻牌后同样从按钮左手开始。最小下注/加注 = 按钮盲。
   牌型分析面板暂只支持德州扑克（短牌房间里关闭）。
-- 机器人按房间玩法计算胜率（短牌：36 张牌、短牌牌型）。翻牌前的开池/加注阈值按「起手牌百分位」换算，
-  前 10% 的牌在两种玩法里都按前 10% 的牌来打。
+- 机器人按房间玩法计算胜率（短牌：36 张牌、短牌牌型）；下注阈值与德州扑克相同（未按玩法重新标定）。
 
 ### 🔧 高级配置
 
@@ -305,8 +304,8 @@ Chosen when creating a room:
   "small blind" field is the ante and its "big blind" field the button blind. Pre-flop action starts left of the
   button and the button acts last (it has the option); post-flop also starts left of the button.
   Minimum bet/raise = the button blind. The hand-analysis panel is Hold'em only (off in Short Deck rooms).
-- Bots compute equity with the room's variant (Short Deck: 36-card deck, Short Deck ranking). Their pre-flop
-  open/raise thresholds are mapped by starting-hand percentile, so a top-10% hand plays as a top-10% hand in both.
+- Bots compute equity with the room's variant (Short Deck: 36-card deck, Short Deck ranking). Their betting
+  thresholds are the Hold'em ones (not re-tuned per variant).
 
 ### 🔧 Advanced Configuration
 
