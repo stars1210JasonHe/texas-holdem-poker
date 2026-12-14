@@ -50,7 +50,7 @@ def test_dropped_connection_keeps_the_seat_under_blind_off(tmp_path_factory):
     assert r['seated'] == 2 and r['hand1_bust_order'] == [], r
     assert not r['tournament']['finished'] and r['winner'] is None and r['game_over'] is None
     assert r['bust_ids'] == [] and r['b_seated'], (r['bust_ids'], r['b_seated'])
-    assert r['b_status'] == 'disconnected' or b in r['away_ids'], (r['b_status'], r['away_ids'])
+    assert r['b_status'] == 'disconnected', (r['b_status'], r['away_ids'])   # no next hand is dealt in the run
 
 
 def test_departure_leaving_two_players_does_not_finish(tmp_path_factory):
