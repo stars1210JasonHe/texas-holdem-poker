@@ -1,0 +1,6 @@
+short_deck     advanced vs intermediate   +166.1 bb/100  95% CI [+132.0, +200.2]  (8000 hands, sd/deal 22.0 bb, unfinished 0, chip errors 0, cpu 1196s)
+short_deck intermediate vs beginner        +37.5 bb/100  95% CI [+27.2, +47.7]  (8000 hands, sd/deal 6.6 bb, unfinished 0, chip errors 0, cpu 382s)
+short_deck     advanced vs beginner        +17.1 bb/100  95% CI [+6.2, +28.0]  (8000 hands, sd/deal 7.1 bb, unfinished 0, chip errors 0, cpu 186s)
+plo            advanced vs intermediate   +147.2 bb/100  95% CI [+118.0, +176.4]  (8000 hands, sd/deal 18.9 bb, unfinished 0, chip errors 0, cpu 3465s)
+plo        intermediate vs beginner        +20.1 bb/100  95% CI [+6.4, +33.8]  (8000 hands, sd/deal 8.9 bb, unfinished 0, chip errors 0, cpu 1552s)
+plo            advanced vs beginner        +40.8 bb/100  95% CI [+31.6, +50.0]  (8000 hands, sd/deal 5.9 bb, unfinished 0, chip errors 0, cpu 1558s)
