@@ -306,6 +306,8 @@ def depart_table(table_id: str, player_id: str) -> None:
 
 # table_id -> player ids whose reconnect grace expired while they were all-in: removed in handle_hand_end
 pending_departures: Dict[str, set] = {}
+# player id -> when the absent-removal timer for them fires (time.time()): their seat is still theirs until then
+absent_until: Dict[str, float] = {}
 
 
 @locked_table(_first_arg)
@@ -367,7 +369,9 @@ socket_logins: Dict[str, tuple] = {}   # socket sid -> (user id, login nonce 'sn
 
 def name_in_live_use(user_id: str, except_sid: Optional[str] = None) -> bool:
     """A name without a password cannot be taken by another session while it is in live use: a connected socket
-    (other than except_sid), or a seat in an unsettled hand or in a running tournament (option B)."""
+    (other than except_sid), or a seat in an unsettled hand or in a running tournament (option B), or a seat with
+    chips whose holder dropped out and is still inside the reconnect grace or waiting to leave after this hand
+    (else a stranger typing the name inherits the seat and chips)."""
     for sid, info in list(player_sessions.items()):
         if sid != except_sid and isinstance(info, dict) and info.get('player_id') == user_id:
             return True
@@ -377,6 +381,9 @@ def name_in_live_use(user_id: str, except_sid: Optional[str] = None) -> bool:
             continue
         t = table.tournament
         if hand_unsettled(table) or (t is not None and t.started and not t.finished and p.chips > 0):
+            return True
+        if p.chips > 0 and (absent_until.get(user_id, 0.0) > time.time()
+                            or user_id in pending_departures.get(table.id, ())):
             return True
     return False
 
@@ -492,6 +499,7 @@ def remove_if_still_absent(player_id: str, nickname: str, table_ids=None) -> Non
 def schedule_absent_removal(player_id: str, nickname: str, delay: float, table_ids=None) -> None:
     """The one timer for absent players: a disconnect (POKER_RECONNECT_GRACE) and a restore after a restart
     (POKER_RESTORE_ABSENT_TIMEOUT) both use it."""
+    absent_until[player_id] = max(absent_until.get(player_id, 0.0), time.time() + delay)
     def run():
         time.sleep(delay)
         try:
@@ -1567,6 +1575,7 @@ def handle_register_player(data):
         }
         for pending in pending_departures.values():   # back online: a later disconnect gets its own grace period
             pending.discard(player_data['id'])
+        absent_until.pop(player_data['id'], None)
         
         print(f"玩家会话注册成功: {nickname} (ID: {player_data['id']}, Session: {session_id})")
         

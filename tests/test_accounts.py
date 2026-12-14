@@ -197,3 +197,17 @@ def test_secret_key_file(tmp_path, monkeypatch):
         auth.load_secret_key()
     ignored = open(os.path.join(os.path.dirname(HERE), ".gitignore"), encoding='utf-8').read().split()
     assert '*.db' in ignored and 'secret_key' in ignored and 'secret_key.*.tmp' in ignored          # control: the databases are ignored too
+
+
+def test_seat_inside_the_reconnect_grace_keeps_the_name():
+    """A guest seated with chips at a cash table between hands drops out. Inside the reconnect grace another browser
+    typing the name got her player id, seat and chips (reported in review with a probe). Now the name is in live use
+    until the grace runs out or her pending departure is done; her own browser still comes back."""
+    out = scenario('grace_name', POKER_RECONNECT_GRACE=1)
+    assert out['hand_unsettled'] is False and out['seated_chips_after_drop'] == 1000, out   # the case: between hands
+    assert out['stranger_join_in_grace'] == 409, out
+    assert out['stranger_socket_in_grace'] == ['error', 'name_in_use'], out
+    assert out['owner_back_in_grace'][0] == 'ok', out                                    # control: her own browser
+    assert out['stranger_socket_regrace'] == ['error', 'name_in_use'], out
+    assert out['live_use_pending_only'] is True and out['live_use_neither'] is False, out
+    assert out['seated_after_grace'] is False and out['stranger_join_after_grace'] == 200, out   # control: free again

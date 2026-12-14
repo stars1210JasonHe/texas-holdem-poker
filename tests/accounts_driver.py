@@ -155,6 +155,39 @@ try:
             out['rows_with_cards'] = [x.get('player_id') for x in rows if x.get('hole_cards')]
             out['row_keys'] = sorted(set().union(*(x.keys() for x in rows))) if rows else []
 
+        elif SCENARIO == 'grace_name':
+            # a guest seated at a cash table between hands drops out: inside the reconnect grace her seat and chips
+            # are still hers (POKER_RECONNECT_GRACE set short by the test)
+            c, s, eve = guest('Eve')
+            s.emit('create_table', {'title': 'g', 'small_blind': 10, 'big_blind': 20, 'max_players': 4,
+                                    'initial_chips': 1000, 'game_mode': 'blinds', 'bots': {'beginner': 1}})
+            tid = next(e['args'][0]['table_id'] for e in s.get_received() if e['name'] == 'room_created')
+            t = A.tables[tid]
+            out['hand_unsettled'] = A.hand_unsettled(t)
+            s.disconnect()
+            time.sleep(0.2)
+            out['seated_chips_after_drop'] = getattr(t.get_player(eve), 'chips', None)
+            c2 = web()
+            out['stranger_join_in_grace'] = post(c2, '/api/join', {'nickname': 'Eve'})[0]
+            out['stranger_socket_in_grace'] = register(sock(c2), 'Eve')
+            s_back = sock(c)                                                    # control: her own browser
+            out['owner_back_in_grace'] = register(s_back, 'Eve')
+            s_back.disconnect()                                                 # gone again: a new grace
+            time.sleep(0.2)
+            out['stranger_socket_regrace'] = register(sock(web()), 'Eve')
+            # the pending-departure clause alone (state set directly: grace over, departure waiting for its hand)
+            saved = A.absent_until.get(eve)
+            A.absent_until[eve] = 0.0
+            A.pending_departures.setdefault(tid, set()).add(eve)
+            out['live_use_pending_only'] = A.name_in_live_use(eve)
+            A.pending_departures[tid].discard(eve)
+            out['live_use_neither'] = A.name_in_live_use(eve)                    # control
+            A.absent_until[eve] = saved
+            time.sleep(float(os.environ['POKER_RECONNECT_GRACE']) + 1.5)       # control: the grace runs out
+            out['seated_after_grace'] = t.get_player(eve) is not None
+            c3 = web()
+            out['stranger_join_after_grace'] = post(c3, '/api/join', {'nickname': 'Eve'})[0]
+
         elif SCENARIO == 'hardening':
             c = web()
             csrf(c)
