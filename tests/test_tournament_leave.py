@@ -3,8 +3,8 @@
 Before 2026-12-14: when a departure left one player with chips, the tournament never finished (no hand could be
 dealt, so the hand-settlement hook that records eliminations never ran again, and no game_over was sent).
 Now a departure between hands is recorded at once; if one player is left, that player is 1st.
-A dropped connection is a departure only with POKER_ABSENT_TOURNAMENT=eliminate; the default blind_off (WS6, Euler's
-plan v0.3) keeps the absent player's seat, dealt in and checked/folded automatically, so the tournament goes on.
+A dropped connection is a departure only with POKER_ABSENT_TOURNAMENT=eliminate; the default blind_off (WS6)
+keeps the absent player's seat, dealt in and checked/folded automatically, so the tournament goes on.
 """
 import json, os, subprocess, sys
 import pytest
