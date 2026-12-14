@@ -37,6 +37,7 @@ import secrets
 from poker_engine import Player, Table, Bot, BotLevel
 from poker_engine.player import PlayerAction, PlayerStatus
 from poker_engine.table import GameStage
+from poker_engine.variant import Variant
 from database import db
 from game_logger import (
     log_table_created, log_hand_started, log_hand_ended, 
@@ -277,7 +278,7 @@ def handle_restart_needed(table_id: str, state_type, data: Dict):
                         player_session = session_id
                         break
                 
-                if player_session and len(player.hole_cards) == 2:
+                if player_session and len(player.hole_cards) == table.variant.hole_cards:
                     print(f"📤 发送手牌给玩家: {player.nickname}")
                     socketio.emit('your_cards', {
                         'hole_cards': [card.to_dict() for card in player.hole_cards]
@@ -295,13 +296,10 @@ def handle_restart_needed(table_id: str, state_type, data: Dict):
         print("=" * 50)
         print(f"🃏 新一轮玩家手牌信息 (手牌#{table.hand_number})：")
         for i, player in enumerate(table.players):
-            if player.status == PlayerStatus.PLAYING and len(player.hole_cards) == 2:
-                card1 = player.hole_cards[0]
-                card2 = player.hole_cards[1]
-                card1_str = f"{card1.rank.symbol}{card1.suit.value}"
-                card2_str = f"{card2.rank.symbol}{card2.suit.value}"
+            if player.status == PlayerStatus.PLAYING and len(player.hole_cards) == table.variant.hole_cards:
+                cards_str = " ".join(f"{c.rank.symbol}{c.suit.value}" for c in player.hole_cards)
                 player_type = "🤖" if player.is_bot else "👤"
-                print(f"  {player_type} {player.nickname}: {card1_str} {card2_str} (筹码: ${player.chips}, 状态: {player.status.value})")
+                print(f"  {player_type} {player.nickname}: {cards_str} (筹码: ${player.chips}, 状态: {player.status.value})")
         print(f"🎯 游戏阶段: {table.game_stage.value}")
         print(f"💰 当前底池: ${table.pot}")
         print(f"💵 当前投注: ${table.current_bet}")
@@ -492,7 +490,8 @@ def get_tables():
                     small_blind=table_data['small_blind'],
                     big_blind=table_data['big_blind'],
                     max_players=table_data['max_players'],
-                    initial_chips=table_data['initial_chips']
+                    initial_chips=table_data['initial_chips'],
+                    variant=Variant.by_name(table_data.get('variant') or 'nlhe')
                 )
                 tables[table_id] = table
             
@@ -507,6 +506,7 @@ def get_tables():
                 'game_stage': table_data['game_stage'],
                 'game_mode': table_data.get('game_mode', 'blinds'),
                 'ante_percentage': table_data.get('ante_percentage', 0.02),
+                'variant': table_data.get('variant') or 'nlhe',
                 'created_by': table_data['creator_nickname'],
                 'created_by_id': table_data['created_by'],
                 'created_at': table_data['created_at'],
@@ -1012,6 +1012,11 @@ def handle_create_table(data):
         max_players = int(data.get('max_players', 9))
         initial_chips = int(data.get('initial_chips', 1000))
         bots_config = data.get('bots', {})
+        try:
+            variant = Variant.by_name(data.get('variant', 'nlhe'))
+        except ValueError:
+            emit('error', {'message': '未知的玩法'})
+            return
         
         # 验证参数
         if not title or len(title) > 50:
@@ -1034,7 +1039,8 @@ def handle_create_table(data):
                 small_blind=small_blind,
                 big_blind=big_blind,
                 max_players=max_players,
-                initial_chips=initial_chips
+                initial_chips=initial_chips,
+                variant=variant.name
             )
             if db_table_id:
                 table_id = db_table_id
@@ -1050,7 +1056,8 @@ def handle_create_table(data):
             small_blind=small_blind,
             big_blind=big_blind,
             max_players=max_players,
-            initial_chips=initial_chips
+            initial_chips=initial_chips,
+            variant=variant
         )
         
         tables[table_id] = table
@@ -1210,7 +1217,8 @@ def handle_join_table(data):
                 small_blind=db_table['small_blind'],
                 big_blind=db_table['big_blind'],
                 max_players=db_table['max_players'],
-                initial_chips=db_table['initial_chips']
+                initial_chips=db_table['initial_chips'],
+                variant=Variant.by_name(db_table.get('variant') or 'nlhe')
             )
             tables[table_id] = table
             print(f"从数据库重新加载房间: {table.title}")
@@ -1332,7 +1340,7 @@ def handle_join_table(data):
             
             # 如果游戏正在进行且玩家有手牌，发送手牌
             table_player = table.get_player(player_id)
-            if table_player and table.game_stage != GameStage.WAITING and len(table_player.hole_cards) == 2:
+            if table_player and table.game_stage != GameStage.WAITING and len(table_player.hole_cards) == table.variant.hole_cards:
                 emit('your_cards', {
                     'hole_cards': [card.to_dict() for card in table_player.hole_cards]
                 })
@@ -1423,7 +1431,7 @@ def handle_get_table_state(data):
         
         # 如果玩家有手牌，也发送手牌信息
         table_player = table.get_player(player_id)
-        if table_player and table.game_stage != GameStage.WAITING and len(table_player.hole_cards) == 2:
+        if table_player and table.game_stage != GameStage.WAITING and len(table_player.hole_cards) == table.variant.hole_cards:
             emit('your_cards', {
                 'hole_cards': [card.to_dict() for card in table_player.hole_cards]
             })
@@ -1591,13 +1599,10 @@ def handle_start_hand():
             print("=" * 50)
             print(f"🃏 新一轮玩家手牌信息 (手牌#{table.hand_number})：")
             for i, player in enumerate(table.players):
-                if player.status == PlayerStatus.PLAYING and len(player.hole_cards) == 2:
-                    card1 = player.hole_cards[0]
-                    card2 = player.hole_cards[1]
-                    card1_str = f"{card1.rank.symbol}{card1.suit.value}"
-                    card2_str = f"{card2.rank.symbol}{card2.suit.value}"
+                if player.status == PlayerStatus.PLAYING and len(player.hole_cards) == table.variant.hole_cards:
+                    cards_str = " ".join(f"{c.rank.symbol}{c.suit.value}" for c in player.hole_cards)
                     player_type = "🤖" if player.is_bot else "👤"
-                    print(f"  {player_type} {player.nickname}: {card1_str} {card2_str} (筹码: ${player.chips}, 状态: {player.status.value})")
+                    print(f"  {player_type} {player.nickname}: {cards_str} (筹码: ${player.chips}, 状态: {player.status.value})")
             print(f"🎯 游戏阶段: {table.game_stage.value}")
             print(f"💰 当前底池: ${table.pot}")
             print(f"💵 当前投注: ${table.current_bet}")

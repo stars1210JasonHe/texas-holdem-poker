@@ -178,6 +178,12 @@
     let actionLog = [];
     let myHoleCards = null; // 我的底牌（用于牌型分析与胜率计算）
 
+    // 当前牌桌的玩法（服务端 get_table_state 的 variant）：底牌张数、牌堆最小点数、强制下注结构
+    function tableVariant() {
+        return (currentTableState && currentTableState.variant)
+            || { name: 'nlhe', hole_cards: 2, min_rank: 2, forced_bets: 'blinds' };
+    }
+
     // ========== 手牌评估器（与 poker_engine/hand_evaluator.py 逻辑一致）==========
     const HAND_NAMES = ['', '高牌', '一对', '两对', '三条', '顺子', '同花', '葫芦', '四条', '同花顺', '皇家同花顺'];
 
@@ -331,6 +337,15 @@
             return;
         }
 
+        // 本面板的评估器与牌堆是德州扑克的（52 张、葫芦 > 同花），其他玩法下会给出错误结论，故关闭
+        if (tableVariant().name !== 'nlhe') {
+            if (boardBestEl) boardBestEl.innerHTML = '<span class="text-gray-500">🃏 ' + I18N.t('牌型分析暂只支持德州扑克') + '</span>';
+            if (myStrengthEl) myStrengthEl.innerHTML = '';
+            if (oppDistEl) oppDistEl.innerHTML = '';
+            if (metaEl) metaEl.textContent = '';
+            return;
+        }
+
         const board = currentTableState.community_cards || [];
         const stage = currentTableState.game_stage || '';
         if (board.length < 3 || ['waiting', 'pre_flop', 'finished'].includes(stage)) {
@@ -353,7 +368,7 @@
             // 2. 构建剩余牌组（排除公共牌和我的底牌）
             const seen = new Set();
             board.forEach(c => seen.add(c.suit + '|' + c.value));
-            const myCards = (myHoleCards && myHoleCards.length === 2) ? myHoleCards : null;
+            const myCards = (myHoleCards && myHoleCards.length === tableVariant().hole_cards) ? myHoleCards : null;
             if (myCards) myCards.forEach(c => seen.add(c.suit + '|' + c.value));
             const deck = [];
             ['♠', '♥', '♦', '♣'].forEach(s => {
@@ -1400,7 +1415,9 @@
         const gameModeInfo = document.getElementById('gameModeInfo');
         const blindInfo = document.getElementById('blindInfo');
         
-        if (currentTableState.game_mode === 'ante') {
+        if (tableVariant().forced_bets === 'ante_button_blind') {
+            gameModeInfo.innerHTML = `🃏 ${I18N.t('短牌（6+）')} · ${I18N.t('前注/按钮盲:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
+        } else if (currentTableState.game_mode === 'ante') {
             const antePercentage = (currentTableState.ante_percentage * 100).toFixed(1);
             gameModeInfo.innerHTML = `⚖️ ${I18N.t('按比例:')} <span id="blindInfo">${antePercentage}%</span>`;
         } else {
@@ -1547,8 +1564,8 @@
         const container = document.getElementById('myCards');
         container.innerHTML = '';
         
-        if (cards && cards.length === 2) {
-            console.log('正在显示2张手牌...');
+        if (cards && cards.length === tableVariant().hole_cards) {
+            console.log(`正在显示${cards.length}张手牌...`);
             cards.forEach((card, index) => {
                 console.log(`创建第${index + 1}张牌:`, card);
                 const cardElement = createCardElement(card);

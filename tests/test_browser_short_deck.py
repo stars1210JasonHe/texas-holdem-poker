@@ -1,0 +1,125 @@
+"""Browser smoke, Short Deck: create a Short Deck room through the lobby UI, add a bot, play one hand.
+
+Asserts: 2 hole cards render; no card below 6 appears in the hand or on the board; the table header says Short
+Deck; the hand finishes. Headless Chromium with --mute-audio; the server (POKER_ASYNC_MODE=threading, port
+BROWSER_PORT, default 8892) runs from a temp dir so its SQLite files stay out of the repo, and both the browser
+and the server are closed/killed at the end, pass or fail. SKIP_BROWSER=1 skips it.
+Needs network for the CDN scripts (socket.io, tailwind) the templates load.
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+
+import pytest
+
+if os.environ.get('SKIP_BROWSER') == '1':
+    pytest.skip('SKIP_BROWSER=1', allow_module_level=True)
+playwright = pytest.importorskip('playwright.sync_api')
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+PORT = int(os.environ.get('BROWSER_PORT', '8892'))
+BASE = f'http://127.0.0.1:{PORT}'
+LOW = {'2', '3', '4', '5'}
+
+
+def _wait_http(url, timeout=30):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=2) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.3)
+    return False
+
+
+def _kill_tree(proc):
+    if proc.poll() is None:
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'], capture_output=True)
+        else:
+            proc.kill()
+    proc.wait(timeout=10)
+
+
+def _ranks(page, selector):
+    """Rank symbols of the face-up cards rendered inside selector."""
+    texts = page.eval_on_selector_all(f'{selector} > div', 'els => els.map(e => e.innerText)')
+    out = []
+    for t in texts:
+        m = re.match(r'\s*(10|[2-9JQKA])', t)
+        if m:
+            out.append(m.group(1))
+    return out
+
+
+def test_short_deck_room_plays_a_hand_in_the_browser(tmp_path):
+    env = dict(os.environ, POKER_ASYNC_MODE='threading', POKER_PORT=str(PORT), POKER_HOST='127.0.0.1',
+               PYTHONUTF8='1', PYTHONIOENCODING='utf-8')
+    env.pop('POKER_DEBUG', None)
+    log = open(tmp_path / 'server.log', 'w', encoding='utf-8')
+    server = subprocess.Popen([sys.executable, os.path.join(REPO, 'app.py')], cwd=str(tmp_path), env=env,
+                              stdout=log, stderr=subprocess.STDOUT)
+    browser = None
+    seen_hole, seen_board = [], []
+    try:
+        assert _wait_http(BASE + '/'), 'server did not come up'
+        with playwright.sync_playwright() as p:
+            browser = p.chromium.launch(headless=True, args=['--mute-audio'])
+            page = browser.new_page()
+            page.on('dialog', lambda d: d.dismiss())
+            page.goto(BASE + '/')
+            page.fill('#nickname', 'sd_smoke')
+            page.click('#joinBtn')
+            page.wait_for_url('**/lobby', timeout=15000)
+
+            page.click('#createTableBtn')
+            page.fill('#tableTitle', 'sd_smoke_room')
+            page.click('label:has(#variantShortDeck)')
+            assert page.is_hidden('#gameModeSection')
+            page.click('.bot-increase[data-level="intermediate"]')      # add one bot
+            page.click('#createTableForm button[type="submit"]')
+            page.wait_for_url('**/table/**', timeout=15000)
+
+            page.wait_for_function('typeof currentTableState !== "undefined" && currentTableState !== null', timeout=15000)
+            assert page.evaluate('currentTableState.variant.name') == 'short_deck'
+            assert 'Short Deck' in page.inner_text('#gameModeInfo') or '短牌' in page.inner_text('#gameModeInfo')
+            assert page.evaluate('currentTableState.players.filter(p => p.is_bot).length') == 1
+
+            page.wait_for_selector('#startHandBtn:not(.hidden)', timeout=15000)
+            page.click('#startHandBtn')
+            page.wait_for_function('document.querySelectorAll("#myCards > div").length > 0', timeout=15000)
+            seen_hole = _ranks(page, '#myCards')
+            assert len(seen_hole) == 2, seen_hole
+            hand_no = page.evaluate('currentTableState.hand_number')
+
+            deadline = time.time() + 120
+            finished = False
+            while time.time() < deadline:
+                seen_board = _ranks(page, '#communityCards') or seen_board
+                state = page.evaluate('[currentTableState.game_stage, currentTableState.hand_number]')
+                if state[1] == hand_no and state[0] in ('finished', 'showdown', 'waiting'):
+                    finished = True
+                    break
+                if page.is_visible('#actionButtons'):
+                    for btn in ('#checkBtn', '#callBtn', '#foldBtn'):
+                        if page.is_visible(btn):
+                            page.click(btn)
+                            break
+                time.sleep(0.4)
+            seen_board = _ranks(page, '#communityCards') or seen_board
+            assert finished, f'hand did not finish; last state {state}'
+            browser.close()
+            browser = None
+    finally:
+        if browser is not None:
+            browser.close()
+        _kill_tree(server)
+        log.close()
+    print(f'\nhole ranks {seen_hole}, board ranks {seen_board}')
+    assert not [r for r in seen_hole + seen_board if r in LOW], (seen_hole, seen_board)

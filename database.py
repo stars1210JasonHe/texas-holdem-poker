@@ -89,6 +89,11 @@ class PokerDatabase:
                 )
             ''')
             
+            # 迁移：旧库的 tables 表没有 variant 列（玩法，默认德州扑克）
+            cursor.execute("PRAGMA table_info(tables)")
+            if 'variant' not in [row[1] for row in cursor.fetchall()]:
+                cursor.execute("ALTER TABLE tables ADD COLUMN variant TEXT NOT NULL DEFAULT 'nlhe'")
+
             conn.commit()
             print("数据库初始化完成")
     
@@ -162,7 +167,8 @@ class PokerDatabase:
     
     def create_table(self, title: str, created_by: str, small_blind: int = 10, 
                     big_blind: int = 20, max_players: int = 9, initial_chips: int = 1000,
-                    game_mode: str = "blinds", ante_percentage: float = 0.02) -> str:
+                    game_mode: str = "blinds", ante_percentage: float = 0.02,
+                    variant: str = "nlhe") -> str:
         """创建新房间"""
         with self.lock:
             with self.get_connection() as conn:
@@ -174,11 +180,11 @@ class PokerDatabase:
                 cursor.execute('''
                     INSERT INTO tables (
                         id, title, small_blind, big_blind, max_players, initial_chips,
-                        game_mode, ante_percentage, created_by, created_at, last_activity
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ''', (table_id, title, small_blind, big_blind, max_players, 
-                      initial_chips, game_mode, ante_percentage, created_by, 
-                      current_time, current_time))
+                        game_mode, ante_percentage, created_by, created_at, last_activity, variant
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (table_id, title, small_blind, big_blind, max_players,
+                      initial_chips, game_mode, ante_percentage, created_by,
+                      current_time, current_time, variant))
                 
                 conn.commit()
                 print(f"创建新房间: {title} (ID: {table_id}) by {created_by}, 模式: {game_mode}")

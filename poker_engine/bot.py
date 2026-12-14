@@ -9,7 +9,8 @@ from enum import Enum
 from .player import Player, PlayerAction, PlayerStatus
 from .card import Card, Suit, Rank
 from .hand_evaluator import HandEvaluator, HandRank
-from .equity import equity_vs_random, equity_vs_known, preflop_equity
+from .equity import equity_vs_random, equity_vs_known, preflop_equity, preflop_strength
+from .variant import Variant
 import itertools
 import math
 
@@ -39,6 +40,7 @@ class Bot(Player):
         self.bot_level = level
         self.opponent_patterns = {}  # 对手行为统计（由牌桌在每次行动后更新，高级机器人据此建模）
         self.session_stats = {'hands_played': 0}
+        self.variant = Variant.NLHE  # 由牌桌在每次决策时传入（game_state['variant']）
     
     def decide_action(self, game_state: Dict) -> Tuple[PlayerAction, int]:
         """
@@ -50,6 +52,9 @@ class Bot(Player):
         Returns:
             Tuple[PlayerAction, int]: (动作类型, 下注金额)
         """
+        # 按牌桌的玩法评估手牌（牌堆、底牌张数、牌型顺序）
+        self.variant = game_state.get('variant') or self.variant
+
         # 检查基本状态
         if self.chips <= 0:
             return PlayerAction.FOLD, 0
@@ -143,8 +148,9 @@ class Bot(Player):
         
         # 评估手牌强度
         if len(community_cards) >= 3:
-            hand_rank, _ = HandEvaluator.evaluate_hand(self.hole_cards, community_cards)
-            hand_strength = hand_rank.rank_value / 10.0
+            evaluator = self.variant.evaluator
+            hand_rank, _ = evaluator.evaluate_hand(self.hole_cards, community_cards)
+            hand_strength = evaluator.strength(hand_rank) / 10.0
         else:
             hand_strength = self._evaluate_preflop_hand()
         
@@ -214,7 +220,7 @@ class Bot(Player):
             strength = equity
         else:
             equity = self._preflop_win_rate(num_opponents)
-            strength = preflop_equity(self.hole_cards, 1)
+            strength = preflop_strength(self.hole_cards, self.variant)
 
         # 位置调整：后位信息更多，可以打得更宽一些
         position_bonus = {'early': -0.03, 'middle': 0, 'late': 0.03}.get(position, 0)
@@ -274,10 +280,10 @@ class Bot(Player):
         avg_tightness = sum(pr['tightness'] for pr in profiles) / len(profiles)
 
         if preflop:
-            strength = preflop_equity(self.hole_cards, 1)
-            equity = preflop_equity(self.hole_cards, num_opponents)
+            strength = preflop_strength(self.hole_cards, self.variant)
+            equity = preflop_equity(self.hole_cards, num_opponents, self.variant)
         else:
-            equity = equity_vs_random(self.hole_cards, board, num_opponents, 1500)['equity']
+            equity = equity_vs_random(self.hole_cards, board, num_opponents, 1500, variant=self.variant)['equity']
             strength = equity
 
         # 面对下注：下注者的范围比随机手牌强，按其风格折算胜率
@@ -348,21 +354,22 @@ class Bot(Player):
         翻牌前牌力（0~1）：由对 1 名随机对手的真实胜率线性换算，
         72o（约 35%）≈ 0.09，22（约 50%）≈ 0.36，AKs（约 67%）≈ 0.67，AA（约 85%）= 1
         """
-        if len(self.hole_cards) != 2:
+        if len(self.hole_cards) != self.variant.hole_cards:
             return 0.0
-        return max(0.0, min(1.0, (preflop_equity(self.hole_cards, 1) - 0.30) / 0.55))
+        return max(0.0, min(1.0, (preflop_strength(self.hole_cards, self.variant) - 0.30) / 0.55))
 
     def _preflop_win_rate(self, num_opponents: int) -> float:
         """翻牌前对 num_opponents 名随机对手的真实胜率"""
-        if len(self.hole_cards) != 2:
+        if len(self.hole_cards) != self.variant.hole_cards:
             return 0.0
-        return preflop_equity(self.hole_cards, num_opponents)
+        return preflop_equity(self.hole_cards, num_opponents, self.variant)
 
     def _improved_monte_carlo(self, community_cards: List[Card], num_opponents: int, simulations: int = 1000) -> float:
         """蒙特卡洛胜率：完整比较牌型、点数与踢脚，平局按人数分摊"""
-        if len(self.hole_cards) != 2:
+        if len(self.hole_cards) != self.variant.hole_cards:
             return 0.0
-        return equity_vs_random(self.hole_cards, community_cards, num_opponents, simulations)['equity']
+        return equity_vs_random(self.hole_cards, community_cards, num_opponents, simulations,
+                                variant=self.variant)['equity']
 
     def _calculate_bet_size(self, pot_size: int, win_prob: float, bet_type: str) -> int:
         """计算下注大小（中级机器人使用）"""
@@ -447,14 +454,14 @@ class Bot(Player):
         call_amount = game_state.get('to_call', max(0, game_state.get('current_bet', 0) - self.current_bet))
         all_players = game_state.get('all_players', [])
 
-        opponents = [p for p in all_players if p.id != self.id and len(p.hole_cards) == 2
+        opponents = [p for p in all_players if p.id != self.id and len(p.hole_cards) == self.variant.hole_cards
                      and p.status in (PlayerStatus.PLAYING, PlayerStatus.ALL_IN)]
         folded = [c for p in all_players if p.id != self.id and p.status == PlayerStatus.FOLDED for c in p.hole_cards]
         if not opponents:
             return (PlayerAction.CHECK, 0) if call_amount == 0 else (PlayerAction.CALL, call_amount)
 
         equity = equity_vs_known(self.hole_cards, [p.hole_cards for p in opponents], community_cards,
-                                 dead_cards=folded)
+                                 dead_cards=folded, variant=self.variant)
         # 还能继续下注的对手（已全下的对手不会再跟注，对他们下注没有意义）
         can_respond = [p for p in opponents if p.status == PlayerStatus.PLAYING and p.chips > 0]
         print(f"🔮 德州扑克之神 {self.nickname}: 对 {len(opponents)} 名对手的真实胜率 {equity:.1%}")

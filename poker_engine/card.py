@@ -4,7 +4,7 @@ Card and Deck classes for poker game
 """
 
 import random
-from typing import List, Optional
+from typing import List, Optional, Sequence
 from enum import Enum
 
 
@@ -81,17 +81,21 @@ class Card:
 class Deck:
     """牌堆类"""
     
-    def __init__(self):
-        """初始化一副完整的扑克牌（52张）"""
+    def __init__(self, ranks: Optional[Sequence[int]] = None):
+        """
+        初始化一副扑克牌。ranks 为牌堆包含的点数（默认 2~A 共 52 张；短牌为 6~A 共 36 张）
+        """
+        self.ranks = frozenset(ranks) if ranks is not None else None
         self.cards: List[Card] = []
         self.reset()
-    
+
     def reset(self):
-        """重置牌堆，生成完整的52张牌"""
+        """重置牌堆，按花色、点数顺序生成整副牌（默认 52 张）"""
         self.cards = []
         for suit in Suit:
             for rank in Rank:
-                self.cards.append(Card(suit, rank))
+                if self.ranks is None or rank.numeric_value in self.ranks:
+                    self.cards.append(Card(suit, rank))
     
     def shuffle(self):
         """使用Fisher-Yates算法洗牌"""

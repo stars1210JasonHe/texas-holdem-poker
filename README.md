@@ -137,6 +137,17 @@ python app.py
 - **🟡 中等 (Intermediate)** - 平衡型打法，有一定技巧
 - **🔴 困难 (Advanced)** - 激进型打法，善于虚张声势
 
+#### 玩法（Variant）
+创建房间时可选：
+- **德州扑克（标准）**：52 张牌，大小盲，规则与原引擎一致。「按比例下注」(game_mode=ante) 只是德州扑克的一个选项。
+- **短牌（6+）**：36 张牌（6~A）。A-6-7-8-9 是顺子（9 高，A 当 1 用）；没有 A-2-3-4-5。同花 > 葫芦。
+  **三条 > 顺子**（Triton 规则，默认；`Variant.SHORT_DECK.with_options(straight_beats_trips=True)` 一个开关切换为经典的顺子 > 三条）。
+  强制下注：**每人交前注 + 按钮位下一个按钮盲**（Triton 式）。房间的「小盲」设置即前注额，「大盲」即按钮盲额。
+  翻牌前从按钮左手第一位开始行动，按钮最后行动（有选择权）；翻牌后同样从按钮左手开始。最小下注/加注 = 按钮盲。
+  牌型分析面板暂只支持德州扑克（短牌房间里关闭）。
+- 机器人按房间玩法计算胜率（短牌：36 张牌、短牌牌型）。翻牌前的开池/加注阈值按「起手牌百分位」换算，
+  前 10% 的牌在两种玩法里都按前 10% 的牌来打。
+
 ### 🔧 高级配置
 
 #### 游戏房间设置
@@ -282,6 +293,20 @@ Visit in browser: http://localhost:8888
 - **🟢 Beginner** - Conservative playstyle, suitable for beginners
 - **🟡 Intermediate** - Balanced playstyle with some skills
 - **🔴 Advanced** - Aggressive playstyle, good at bluffing
+
+#### Variants
+Chosen when creating a room:
+- **Texas Hold'em**: 52 cards, small + big blind; unchanged from the original engine. The proportional-betting
+  option (game_mode=ante) is a Hold'em-only option, not a variant.
+- **Short Deck (6+)**: 36 cards (6 to A). A-6-7-8-9 is a straight (9-high, ace low); there is no A-2-3-4-5.
+  Flush beats full house. **Trips beat a straight** (Triton rule, the default; one switch,
+  `Variant.SHORT_DECK.with_options(straight_beats_trips=True)`, gives the classic straight-beats-trips order).
+  Forced bets: **every player antes and the button posts a button blind** (Triton style). The room's
+  "small blind" field is the ante and its "big blind" field the button blind. Pre-flop action starts left of the
+  button and the button acts last (it has the option); post-flop also starts left of the button.
+  Minimum bet/raise = the button blind. The hand-analysis panel is Hold'em only (off in Short Deck rooms).
+- Bots compute equity with the room's variant (Short Deck: 36-card deck, Short Deck ranking). Their pre-flop
+  open/raise thresholds are mapped by starting-hand percentile, so a top-10% hand plays as a top-10% hand in both.
 
 ### 🔧 Advanced Configuration
 

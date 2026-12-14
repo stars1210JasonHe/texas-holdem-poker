@@ -13,6 +13,7 @@ from .player import Player, PlayerStatus, PlayerAction
 from .bot import Bot, BotLevel
 from .hand_evaluator import HandEvaluator, HandRank
 from .equity import equity_vs_random
+from .variant import Variant, ANTE_BUTTON_BLIND, NO_LIMIT
 
 
 class GameStage(Enum):
@@ -31,8 +32,17 @@ class Table:
     
     def __init__(self, table_id: str, title: str, small_blind: int = 10, 
                  big_blind: int = 20, max_players: int = 9, initial_chips: int = 1000,
-                 game_mode: str = "blinds", ante_percentage: float = 0.02):
+                 game_mode: str = "blinds", ante_percentage: float = 0.02,
+                 variant: Optional[Variant] = None):
         self.id = table_id
+        # 玩法：牌堆、底牌张数、牌型评估、下注上限、强制下注结构（默认德州扑克，行为与原引擎完全一致）
+        self.variant = variant or Variant.NLHE
+        if self.variant.betting != NO_LIMIT:
+            raise NotImplementedError(f"{self.variant.betting} betting is not wired into Table yet")
+        if self.variant.name != "nlhe" and game_mode != "blinds":
+            # game_mode="ante" 是德州扑克专用的「按比例下注」选项，与短牌的前注 + 按钮盲不是一回事
+            raise ValueError("game_mode 'ante' is a Texas Hold'em option only")
+        self.evaluator = self.variant.evaluator
         self.title = title
         self.small_blind = small_blind
         self.big_blind = big_blind
@@ -48,7 +58,7 @@ class Table:
         
         self.game_stage = GameStage.WAITING
         self.hand_number = 0
-        self.deck = Deck()
+        self.deck = Deck(self.variant.ranks)
         self.community_cards: List[Card] = []
         self.pot = 0
         self.current_bet = 0
@@ -121,7 +131,7 @@ class Table:
         """本手牌的参与者（按座位顺序）。服务重启后从数据库恢复的牌局没有该记录，按是否持有底牌推断"""
         if self.hand_players:
             return self.hand_players
-        return [p for p in self._seat_order() if len(p.hole_cards) == 2]
+        return [p for p in self._seat_order() if len(p.hole_cards) == self.variant.hole_cards]
     
     def start_new_hand(self) -> bool:
         """开始新一手牌：只有在线且有筹码的玩家发牌，筹码为 0 的玩家转为观战（BROKE）"""
@@ -168,7 +178,7 @@ class Table:
             # 先重置玩家状态，再发牌（reset_for_new_hand 会清除庄家/盲注标记）
             player.reset_for_new_hand()
             player.status = PlayerStatus.PLAYING
-            hole_cards = self.deck.deal_cards(2)
+            hole_cards = self.deck.deal_cards(self.variant.hole_cards)
             player.deal_hole_cards(hole_cards)
 
         # 清除所有玩家的位置标记（保险，防止残留）
@@ -187,7 +197,9 @@ class Table:
         print(f"🎯 庄家: {dealer.nickname} (位置 {self.dealer_position})")
         
         # 根据游戏模式收取初始下注
-        if self.game_mode == "blinds":
+        if self.variant.forced_bets == ANTE_BUTTON_BLIND:
+            self._post_antes_and_button_blind(active_players, dealer)
+        elif self.game_mode == "blinds":
             # 传统大小盲注模式：庄家下一位=小盲，再下一位=大盲（随庄家轮换）
             n = len(active_players)
             if n >= 2:
@@ -244,6 +256,34 @@ class Table:
         print(f"🎮 新手牌开始: 手牌#{self.hand_number}, 阶段={self.game_stage.value}, 活跃玩家={len(active_players)}, 模式={self.game_mode}")
         return True
     
+    @property
+    def ante(self) -> int:
+        """前注/按钮盲结构下的前注额：沿用房间的「小盲」设置"""
+        return self.small_blind
+
+    @property
+    def button_blind(self) -> int:
+        """前注/按钮盲结构下按钮位的盲注：沿用房间的「大盲」设置"""
+        return self.big_blind
+
+    def _post_antes_and_button_blind(self, active_players: List[Player], dealer: Player):
+        """
+        短牌（Triton）强制下注：每人交前注（死钱，不算本轮下注），按钮位再下一个按钮盲。
+        翻牌前从按钮左手第一位开始行动，按钮最后行动（有选择权）；翻牌后同样从按钮左手开始。
+        """
+        for player in active_players:
+            self.pot += player.place_bet(self.ante)
+            player.current_bet = 0          # 前注是死钱，不计入本轮跟注额（total_bet 仍包含它，用于边池）
+        self.pot += dealer.place_bet(self.button_blind)
+        self.current_bet = self.button_blind
+        for player in active_players:
+            player.has_acted = False        # place_bet 会标记已行动，这里所有人都还要行动
+        print(f"🎮 前注+按钮盲: 每人前注 ${self.ante}, 按钮 {dealer.nickname} 按钮盲 ${self.button_blind}, 底池 ${self.pot}")
+
+    def _acts_from_button_left(self) -> bool:
+        """每条街（含翻牌前）都从庄家左手第一位开始行动的下注结构"""
+        return self.game_mode == "ante" or self.variant.forced_bets == ANTE_BUTTON_BLIND
+
     def process_player_action(self, player_id: str, action: PlayerAction, amount: int = 0) -> Dict:
         """处理玩家动作"""
         player = self.get_player(player_id)
@@ -433,6 +473,7 @@ class Table:
             'active_players': len(contenders),
             'num_opponents': max(1, len(contenders) - 1),
             'position': self._position_of(player),
+            'variant': self.variant,
             'all_players': self.players  # 德州扑克之神可以看到所有玩家的底牌
         }
     
@@ -560,10 +601,8 @@ class Table:
                 print(f"🤖 {player.nickname} 决定: {action_desc}")
                 
                 # 显示机器人手牌（用于调试）
-                if len(player.hole_cards) == 2:
-                    card1_str = f"{player.hole_cards[0].rank.symbol}{player.hole_cards[0].suit.value}"
-                    card2_str = f"{player.hole_cards[1].rank.symbol}{player.hole_cards[1].suit.value}"
-                    print(f"🤖 {player.nickname} 手牌: {card1_str} {card2_str}")
+                if len(player.hole_cards) == self.variant.hole_cards:
+                    print(f"🤖 {player.nickname} 手牌: {self._hand_str(player)}")
                 
                 # 直接处理机器人动作，不通过process_player_action避免递归（非法金额自动修正为合法值）
                 try:
@@ -745,14 +784,14 @@ class Table:
             return None
         
         player = self.get_player(player_id)
-        if not player or len(player.hole_cards) != 2:
+        if not player or len(player.hole_cards) != self.variant.hole_cards:
             return None
 
         # 对仍在牌局中的对手（手牌未知，按随机手牌）做蒙特卡洛模拟
         opponents = [p for p in self.players if p is not player
                      and p.status in (PlayerStatus.PLAYING, PlayerStatus.ALL_IN)]
         result = equity_vs_random(player.hole_cards, self.community_cards, max(1, len(opponents)),
-                                  min(simulations, 5000))
+                                  min(simulations, 5000), variant=self.variant)
         return {
             'win': round(result['win'], 3),
             'tie': round(result['tie'], 3),
@@ -770,12 +809,14 @@ class Table:
         
         # 统计每种花色和点数的剩余数量
         suits = ['hearts', 'diamonds', 'clubs', 'spades']
-        ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A']
-        
+        rank_symbols = {2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9',
+                        10: '10', 11: 'J', 12: 'Q', 13: 'K', 14: 'A'}
+        ranks = [rank_symbols[r] for r in sorted(self.variant.ranks)]
+
         remaining_cards = {
-            'suits': {suit: 13 for suit in suits},
+            'suits': {suit: len(ranks) for suit in suits},
             'ranks': {rank: 4 for rank in ranks},
-            'total_remaining': 52 - len(known_cards)
+            'total_remaining': self.variant.deck_size - len(known_cards)
         }
         
         # 减去已知的牌
@@ -814,8 +855,8 @@ class Table:
         dealer_idx = next((i for i, p in enumerate(order) if p.is_dealer), 0)
         n = len(order)
 
-        if self.game_mode == "ante":
-            # 按比例下注模式：每条街都从庄家下一位开始
+        if self._acts_from_button_left():
+            # 按比例下注模式 / 前注+按钮盲（短牌）：每条街都从庄家下一位开始
             start = (dealer_idx + 1) % n
         elif n == 2:
             # 单挑局：翻牌前庄家（小盲）先行动，翻牌后大盲先行动
@@ -847,6 +888,7 @@ class Table:
             'max_players': self.max_players,
             'game_mode': self.game_mode,
             'ante_percentage': self.ante_percentage,
+            'variant': self.variant.to_dict(),
             'game_stage': self.game_stage.value,
             'hand_number': self.hand_number,
             'community_cards': [card.to_dict() for card in self.community_cards],
@@ -1038,8 +1080,8 @@ class Table:
             showdown_info['is_showdown'] = False
             showdown_info['win_reason'] = 'others_folded'
             showdown_info['pots'] = [{'amount': total_pot - uncalled, 'winners': [winner.nickname]}]
-            if len(self.community_cards) >= 3 and len(winner.hole_cards) == 2:
-                hands[winner.id] = HandEvaluator.evaluate_hand(winner.hole_cards, self.community_cards)
+            if len(self.community_cards) >= 3 and len(winner.hole_cards) == self.variant.hole_cards:
+                hands[winner.id] = self.evaluator.evaluate_hand(winner.hole_cards, self.community_cards)
             print(f"{'🤖' if winner.is_bot else '👤'} {winner.nickname} 获胜（其他玩家弃牌），赢得 ${winnings[winner.id]}"
                   + (f"，退还未被跟注的 ${uncalled}" if uncalled else ""))
         else:
@@ -1048,13 +1090,13 @@ class Table:
             self.game_stage = GameStage.SHOWDOWN
             showdown_info['community_cards'] = [card.to_dict() for card in self.community_cards]
             for p in contenders:
-                hands[p.id] = HandEvaluator.evaluate_hand(p.hole_cards, self.community_cards)
+                hands[p.id] = self.evaluator.evaluate_hand(p.hole_cards, self.community_cards)
 
             print("=" * 60)
             print(f"🃏 摊牌 - 公共牌: {' '.join(f'{c.rank.symbol}{c.suit.value}' for c in self.community_cards)}")
             for p in contenders:
                 print(f"  {'🤖' if p.is_bot else '👤'} {p.nickname}: {self._hand_str(p)} -> "
-                      f"{HandEvaluator.hand_to_string(hands[p.id])}（投入 ${p.total_bet}）")
+                      f"{self.evaluator.hand_to_string(hands[p.id])}（投入 ${p.total_bet}）")
 
             for index, pot in enumerate(self._build_pots(contenders)):
                 eligible = pot['eligible']
@@ -1066,9 +1108,9 @@ class Table:
                     continue
                 best = eligible[0]
                 for p in eligible[1:]:
-                    if HandEvaluator.compare_hands(hands[p.id], hands[best.id]) > 0:
+                    if self.evaluator.compare_hands(hands[p.id], hands[best.id]) > 0:
                         best = p
-                pot_winners = [p for p in eligible if HandEvaluator.compare_hands(hands[p.id], hands[best.id]) == 0]
+                pot_winners = [p for p in eligible if self.evaluator.compare_hands(hands[p.id], hands[best.id]) == 0]
                 share, remainder = divmod(pot['amount'], len(pot_winners))
                 for i, p in enumerate(self._odd_chip_order(pot_winners)):
                     amount = share + (1 if i < remainder else 0)
@@ -1084,13 +1126,13 @@ class Table:
         # 组装展示信息：按牌力从高到低排序，并列时名次相同
         def strength(p):
             hand = hands.get(p.id)
-            return (hand[0].rank_value, hand[1]) if hand else (0, [])
+            return (self.evaluator.strength(hand[0]), hand[1]) if hand else (0, [])
         ordered = sorted(contenders, key=strength, reverse=True)
         rank = 0
         prev_hand = None
         for i, p in enumerate(ordered):
             hand = hands.get(p.id)
-            if hand is None or prev_hand is None or HandEvaluator.compare_hands(hand, prev_hand) != 0:
+            if hand is None or prev_hand is None or self.evaluator.compare_hands(hand, prev_hand) != 0:
                 rank = i + 1
             prev_hand = hand
             showdown_info['showdown_players'].append({
@@ -1100,7 +1142,7 @@ class Table:
                 'is_bot': p.is_bot,
                 'hole_cards': [card.to_dict() for card in p.hole_cards],
                 'hole_cards_str': self._hand_str(p),
-                'hand_description': HandEvaluator.hand_to_string(hand) if hand else "未知牌型",
+                'hand_description': self.evaluator.hand_to_string(hand) if hand else "未知牌型",
                 'hand_name': hand[0].value[1] if hand else "",
                 'rank_value': hand[0].rank_value if hand else 0,
                 'rank': rank,

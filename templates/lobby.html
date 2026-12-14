@@ -148,8 +148,29 @@
                 >
             </div>
 
-            <!-- 游戏模式选择 -->
+            <!-- 玩法选择 -->
             <div class="mb-3 sm:mb-4">
+                <label class="block text-sm font-medium text-gray-300 mb-2" data-i18n="玩法">玩法</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <label class="cursor-pointer">
+                        <input type="radio" name="variant" value="nlhe" id="variantNlhe" checked class="sr-only peer">
+                        <div class="bg-gray-700 border-2 border-gray-600 rounded-lg p-2 sm:p-3 peer-checked:border-blue-500 peer-checked:bg-blue-900/30 hover:border-gray-500 transition-colors">
+                            <div class="text-white font-medium text-sm sm:text-base">🂡 <span data-i18n="德州扑克（标准）">德州扑克（标准）</span></div>
+                            <div class="text-gray-400 text-xs" data-i18n="52张牌，大小盲">52张牌，大小盲</div>
+                        </div>
+                    </label>
+                    <label class="cursor-pointer">
+                        <input type="radio" name="variant" value="short_deck" id="variantShortDeck" class="sr-only peer">
+                        <div class="bg-gray-700 border-2 border-gray-600 rounded-lg p-2 sm:p-3 peer-checked:border-purple-500 peer-checked:bg-purple-900/30 hover:border-gray-500 transition-colors">
+                            <div class="text-white font-medium text-sm sm:text-base">🃏 <span data-i18n="短牌（6+）">短牌（6+）</span></div>
+                            <div class="text-gray-400 text-xs" data-i18n="36张牌，前注+按钮盲，三条>顺子">36张牌，前注+按钮盲，三条>顺子</div>
+                        </div>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 游戏模式选择 -->
+            <div id="gameModeSection" class="mb-3 sm:mb-4">
                 <label class="block text-sm font-medium text-gray-300 mb-2" data-i18n="游戏模式">游戏模式</label>
                 <div class="grid grid-cols-2 gap-2">
                     <label class="cursor-pointer">
@@ -172,7 +193,7 @@
             <!-- 大小盲注设置（传统模式） -->
             <div id="blindsSettings" class="grid grid-cols-2 gap-4 mb-4">
                 <div>
-                    <label class="block text-sm font-medium text-gray-300 mb-2" data-i18n="小盲">小盲</label>
+                    <label id="smallBlindLabel" class="block text-sm font-medium text-gray-300 mb-2" data-i18n="小盲">小盲</label>
                     <input 
                         type="number" 
                         id="smallBlind" 
@@ -185,7 +206,7 @@
                     >
                 </div>
                 <div>
-                    <label class="block text-sm font-medium text-gray-300 mb-2" data-i18n="大盲">大盲</label>
+                    <label id="bigBlindLabel" class="block text-sm font-medium text-gray-300 mb-2" data-i18n="大盲">大盲</label>
                     <input 
                         type="number" 
                         id="bigBlind" 
@@ -427,6 +448,21 @@
         });
 
         // 游戏模式切换
+        // 玩法切换：短牌只有「前注 + 按钮盲」结构，按比例下注是德州专用选项
+        document.querySelectorAll('input[name="variant"]').forEach(radio => {
+            radio.addEventListener('change', function() {
+                const shortDeck = this.value === 'short_deck' && this.checked;
+                document.getElementById('gameModeSection').classList.toggle('hidden', shortDeck);
+                if (shortDeck) {
+                    document.querySelector('input[name="gameMode"][value="blinds"]').checked = true;
+                    document.getElementById('blindsSettings').classList.remove('hidden');
+                    document.getElementById('anteSettings').classList.add('hidden');
+                }
+                document.getElementById('smallBlindLabel').textContent = I18N.t(shortDeck ? '前注' : '小盲');
+                document.getElementById('bigBlindLabel').textContent = I18N.t(shortDeck ? '按钮盲' : '大盲');
+            });
+        });
+
         document.querySelectorAll('input[name="gameMode"]').forEach(radio => {
             radio.addEventListener('change', function() {
                 const blindsSettings = document.getElementById('blindsSettings');
@@ -570,7 +606,8 @@
         
         const formData = new FormData(e.target);
         const botConfig = JSON.parse(formData.get('botConfig') || '{}');
-        const gameMode = formData.get('gameMode') || 'blinds';
+        const variant = formData.get('variant') || 'nlhe';
+        const gameMode = variant === 'nlhe' ? (formData.get('gameMode') || 'blinds') : 'blinds';
         
         const tableData = {
             title: formData.get('title').trim() || '新房间',
@@ -579,13 +616,14 @@
             max_players: parseInt(formData.get('maxPlayers')),
             initial_chips: parseInt(formData.get('initialChips')),
             game_mode: gameMode,
+            variant: variant,
             ante_percentage: parseFloat(formData.get('antePercentage')) / 100 || 0.02,
             bots: botConfig
         };
 
         // 验证数据
         if (gameMode === 'blinds' && tableData.small_blind >= tableData.big_blind) {
-            showNotification('大盲注必须大于小盲注', 'warning');
+            showNotification(I18N.t(variant === 'nlhe' ? '大盲注必须大于小盲注' : '按钮盲必须大于前注'), 'warning');
             return;
         }
 
@@ -713,6 +751,7 @@
                 
                 <div class="grid grid-cols-2 gap-4 text-sm text-gray-300 mb-4">
                     <div>
+                        ${table.variant === 'short_deck' ? `<span class="text-purple-300">🃏 ${I18N.t('短牌（6+）')}</span><br>` : ''}
                         <span class="text-gray-500">${table.game_mode === 'ante' ? I18N.t('模式:') : I18N.t('盲注:')}</span>
                         <span class="text-white">
                             ${table.game_mode === 'ante' 
