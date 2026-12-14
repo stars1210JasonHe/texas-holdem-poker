@@ -172,7 +172,7 @@ try:
             out['stranger_socket_in_grace'] = register(sock(c2), 'Eve')
             s_back = sock(c)                                                    # control: her own browser
             out['owner_back_in_grace'] = register(s_back, 'Eve')
-            s_back.disconnect()                                                 # gone again: a new grace
+            s_back.disconnect()   # gone again (the first drop's timer still runs: removal ~grace after drop 1)
             time.sleep(0.2)
             out['stranger_socket_regrace'] = register(sock(web()), 'Eve')
             # the pending-departure clause alone (state set directly: grace over, departure waiting for its hand)

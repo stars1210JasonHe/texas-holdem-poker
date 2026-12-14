@@ -203,7 +203,7 @@ def test_seat_inside_the_reconnect_grace_keeps_the_name():
     """A guest seated with chips at a cash table between hands drops out. Inside the reconnect grace another browser
     typing the name got her player id, seat and chips (reported in review with a probe). Now the name is in live use
     until the grace runs out or her pending departure is done; her own browser still comes back."""
-    out = scenario('grace_name', POKER_RECONNECT_GRACE=1)
+    out = scenario('grace_name', POKER_RECONNECT_GRACE=3)   # room for the steps before the timer fires
     assert out['hand_unsettled'] is False and out['seated_chips_after_drop'] == 1000, out   # the case: between hands
     assert out['stranger_join_in_grace'] == 409, out
     assert out['stranger_socket_in_grace'] == ['error', 'name_in_use'], out
