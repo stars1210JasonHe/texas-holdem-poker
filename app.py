@@ -53,6 +53,7 @@ from table_state_manager import (
     TableStateChange
 )
 from player_persistence import update_player_chips, get_player
+from table_locks import table_lock, locked_table, defer_until_unlocked, sleep_unlocked
 
 
 # 创建Flask应用
@@ -163,6 +164,39 @@ def _restore_tournament_seats(table: Table, state: Dict) -> None:
     table.min_raise = table.big_blind
 
 
+# --- lock resolvers (WS7, table_locks.py): which table a handler's lock is for ---
+def _session_table_id(*_args, **_kwargs):
+    """Lock resolver: the table this socket is in."""
+    return session_tables.get(request.sid)
+
+
+def _seat_table_id(*_args, **_kwargs):
+    """Lock resolver: the table where this socket's player has a seat."""
+    info = player_sessions.get(request.sid)
+    if not isinstance(info, dict):
+        return None
+    for tid, t in list(tables.items()):
+        if t.get_player(info.get('player_id')) is not None:
+            return tid
+    return None
+
+
+def _data_table_id(data=None, *_args, **_kwargs):
+    """Lock resolver: the table_id field of the event data."""
+    return data.get('table_id') if isinstance(data, dict) else None
+
+
+def _first_arg(table_id=None, *_args, **_kwargs):
+    """Lock resolver: a helper whose first argument is the table id."""
+    return table_id
+
+
+def _json_table_id(*_args, **_kwargs):
+    """Lock resolver: the table_id field of a JSON request body."""
+    body = request.get_json(silent=True)
+    return body.get('table_id') if isinstance(body, dict) else None
+
+
 def seated_elsewhere(player_id: str, table_id: Optional[str] = None) -> Optional[Table]:
     """The table (other than table_id) where this player already sits. One Player object per user is shared by
     every table it joins, so sitting at two tables at once would share chips, cards and status between them."""
@@ -172,6 +206,7 @@ def seated_elsewhere(player_id: str, table_id: Optional[str] = None) -> Optional
     return None
 
 
+@locked_table(_first_arg)
 def depart_table(table_id: str, player_id: str) -> None:
     """Take a player off a table the way the leave_table event does (memory, database, broadcast, clean-up)."""
     table = tables.get(table_id)
@@ -198,6 +233,7 @@ def depart_table(table_id: str, player_id: str) -> None:
 pending_departures: Dict[str, set] = {}
 
 
+@locked_table(_first_arg)
 def depart_pending(table_id: str) -> bool:
     """After a hand is settled: remove the players recorded in pending_departures who are still offline.
     Returns True when a departure finished the tournament (after_player_departure has then sent game_over)."""
@@ -256,6 +292,7 @@ def mark_offline_humans(table) -> None:
             p.status = PlayerStatus.DISCONNECTED
 
 
+@locked_table(_first_arg)
 def after_player_departure(table_id: str) -> None:
     """A player has been removed (Leave button, or the delayed removal after a disconnect).
     No hand in progress: a tournament records the departure now and finishes if one player with chips is left.
@@ -285,16 +322,18 @@ def process_bot_actions(table_id: str):
             print(f"⏭️ 房间 {table_id} 已有机器人处理在进行，跳过")
             return None
         try:
-            result = _process_bot_actions_locked(table_id)
+            with table_lock(table_id):
+                result = _process_bot_actions_locked(table_id)
         finally:
             lock.release()
         # 处理结束的瞬间可能有玩家刚行动而被跳过：若仍轮到机器人，则再处理一轮
-        table = tables.get(table_id)
-        if (result and result.get('hand_complete')) or not table or table.game_stage == GameStage.FINISHED:
-            return result
-        current = table.get_current_player()
-        if not (current and current.is_bot):
-            return result
+        with table_lock(table_id):
+            table = tables.get(table_id)
+            if (result and result.get('hand_complete')) or not table or table.game_stage == GameStage.FINISHED:
+                return result
+            current = table.get_current_player()
+            if not (current and current.is_bot):
+                return result
 
 
 def _process_bot_actions_locked(table_id: str):
@@ -312,6 +351,7 @@ def _process_bot_actions_locked(table_id: str):
             except Exception as e:
                 print(f"⚠️ 机器人行动广播失败: {e}")
         table.on_bot_action = _bot_action_callback
+        table.sleep_unlocked = lambda seconds: sleep_unlocked(table_id, seconds)
         
         # 🔧 修复：如果游戏已结束，不处理机器人动作
         if table.game_stage == GameStage.FINISHED:
@@ -406,6 +446,7 @@ def _process_bot_actions_locked(table_id: str):
         print(f"❌ 处理机器人动作失败: {e}")
         return None
 
+@locked_table(_first_arg)
 def handle_restart_needed(table_id: str, state_type, data: Dict):
     """处理需要重启的回调"""
     try:
@@ -677,14 +718,18 @@ def get_tables():
         for table_data in db_tables:
             # 同步内存中的Table对象
             table_id = table_data['id']
-            if table_id not in tables:
-                # 如果内存中没有，创建一个新的Table对象
-                try:
-                    tables[table_id] = table_from_db_row(table_data)
-                except Exception as e:
-                    # 一个房间的检查点损坏不能让整个大厅列表失败：跳过它（进入该房间时会报错）
-                    print(f"❌ 房间 {table_id} 无法从数据库恢复，大厅中不显示: {e}")
-                    continue
+            with table_lock(table_id):
+                restore_failed = False
+                if table_id not in tables:
+                    # 如果内存中没有，创建一个新的Table对象
+                    try:
+                        tables[table_id] = table_from_db_row(table_data)
+                    except Exception as e:
+                        # 一个房间的检查点损坏不能让整个大厅列表失败：跳过它（进入该房间时会报错）
+                        print(f"❌ 房间 {table_id} 无法从数据库恢复，大厅中不显示: {e}")
+                        restore_failed = True
+            if restore_failed:
+                continue
             
             # 构建返回数据
             table_info = {
@@ -951,6 +996,7 @@ def get_player_showdown_history(player_id):
 
 
 @app.route('/api/card_tracking', methods=['POST'])
+@locked_table(_json_table_id)
 def api_card_tracking():
     """记牌助手API，仅有权限账号可用"""
     try:
@@ -981,6 +1027,7 @@ def api_card_tracking():
 
 
 @app.route('/api/win_probability', methods=['POST'])
+@locked_table(_json_table_id)
 def api_win_probability():
     """胜率计算API，仅纯人机练习时可用"""
     try:
@@ -1069,20 +1116,21 @@ def handle_disconnect():
                     # 从所有房间中移除玩家
                     tables_to_check = []
                     for table_id, table in list(tables.items()):
-                        players_to_remove = [p for p in table.players if p.id == player_id]
-                        for player in players_to_remove:
-                            # all-in: still owed a share of the pot. handle_hand_end removes them once the
-                            # hand is settled (no time limit, and no thread waiting on a stalled table)
-                            if hand_unsettled(table) and player.status == PlayerStatus.ALL_IN:
-                                pending_departures.setdefault(table_id, set()).add(player.id)
-                                continue
-                            table.remove_player(player.id)
-                            db.leave_table(table_id, player.id)  # 从数据库移除
-                            socketio.emit('player_left', {
-                                'nickname': player.nickname,
-                                'remaining_players': len(table.players)
-                            }, room=table_id)
-                            tables_to_check.append(table_id)
+                        with table_lock(table_id):
+                            players_to_remove = [p for p in table.players if p.id == player_id]
+                            for player in players_to_remove:
+                                # all-in: still owed a share of the pot. handle_hand_end removes them once the
+                                # hand is settled (no time limit, and no thread waiting on a stalled table)
+                                if hand_unsettled(table) and player.status == PlayerStatus.ALL_IN:
+                                    pending_departures.setdefault(table_id, set()).add(player.id)
+                                    continue
+                                table.remove_player(player.id)
+                                db.leave_table(table_id, player.id)  # 从数据库移除
+                                socketio.emit('player_left', {
+                                    'nickname': player.nickname,
+                                    'remaining_players': len(table.players)
+                                }, room=table_id)
+                                tables_to_check.append(table_id)
                     
                     # 检查并清理空房间
                     for table_id in set(tables_to_check):
@@ -1102,19 +1150,20 @@ def handle_disconnect():
             
             # 玩家断线：标记为断线状态，不移除玩家（30秒内可重连，页面跳转/刷新场景）
             for table_id, table in list(tables.items()):
-                for player in table.players:
-                    if player.id == player_id:
-                        # mid-hand a folded or all-in player has nothing left to decide: keep the status, so the
-                        # all-in stays a contender and the fold stays a fold (mark_offline_humans catches them
-                        # before the next hand is dealt)
-                        keep = table.hand_in_progress() and player.status in (PlayerStatus.FOLDED,
-                                                                              PlayerStatus.ALL_IN)
-                        if player.status != PlayerStatus.BROKE and not keep:
-                            player.status = PlayerStatus.DISCONNECTED
-                            print(f"玩家 {nickname} 在房间 {table.title} 标记为断线")
-                        # 广播更新的房间状态（其他玩家看到"断线"标识）
-                        socketio.emit('table_updated', table.get_table_state(), room=table_id)
-                        break
+                with table_lock(table_id):
+                    for player in table.players:
+                        if player.id == player_id:
+                            # mid-hand a folded or all-in player has nothing left to decide: keep the status, so the
+                            # all-in stays a contender and the fold stays a fold (mark_offline_humans catches them
+                            # before the next hand is dealt)
+                            keep = table.hand_in_progress() and player.status in (PlayerStatus.FOLDED,
+                                                                                  PlayerStatus.ALL_IN)
+                            if player.status != PlayerStatus.BROKE and not keep:
+                                player.status = PlayerStatus.DISCONNECTED
+                                print(f"玩家 {nickname} 在房间 {table.title} 标记为断线")
+                            # 广播更新的房间状态（其他玩家看到"断线"标识）
+                            socketio.emit('table_updated', table.get_table_state(), room=table_id)
+                            break
             
             socketio.start_background_task(remove_player_delayed)
             
@@ -1348,7 +1397,7 @@ def handle_create_table(data):
         if table.add_player(player) and db.join_table(table_id, player_id):
             join_room(table_id)
             session_tables[session_id] = table_id
-            leave_other_table(player_id, table_id)   # the new room exists: now give up the abandoned seat
+            defer_until_unlocked(leave_other_table, player_id, table_id)   # the new room exists: now give up the abandoned seat
             
             # 添加机器人
             bots_added = 0
@@ -1463,6 +1512,7 @@ def handle_create_table(data):
 
 
 @socketio.on('join_table')
+@locked_table(_data_table_id)
 def handle_join_table(data):
     """加入牌桌"""
     try:
@@ -1647,7 +1697,7 @@ def handle_join_table(data):
                 emit('error', {'message': f'座位{position + 1}已被占用或添加失败' if position is not None
                                else '添加失败'})
                 return
-            leave_other_table(player_id, table_id)   # seated here now: give up the abandoned seat elsewhere
+            defer_until_unlocked(leave_other_table, player_id, table_id)   # seated here now: give up the abandoned seat elsewhere
             
             emit('table_joined', {
                 'success': True,
@@ -1676,6 +1726,7 @@ def handle_join_table(data):
 
 
 @socketio.on('get_table_state')
+@locked_table(_data_table_id)
 def handle_get_table_state(data):
     """手动获取牌桌状态 - 用于处理连接问题时的备用方案"""
     try:
@@ -1729,6 +1780,7 @@ def handle_get_table_state(data):
 
 
 @socketio.on('add_bot')
+@locked_table(_seat_table_id)
 def handle_add_bot(data):
     """添加机器人到牌桌"""
     try:
@@ -1823,6 +1875,7 @@ def handle_add_bot(data):
 
 
 @socketio.on('start_hand')
+@locked_table(_seat_table_id)
 def handle_start_hand():
     """开始手牌"""
     try:
@@ -1909,6 +1962,7 @@ def handle_start_hand():
 
 
 @socketio.on('player_action')
+@locked_table(_session_table_id)
 def handle_player_action(data):
     """处理玩家动作"""
     try:
@@ -2015,6 +2069,7 @@ def handle_player_action(data):
 
 
 @socketio.on('leave_table')
+@locked_table(_session_table_id)
 def handle_leave_table():
     """离开牌桌"""
     try:
@@ -2075,6 +2130,7 @@ def handle_leave_table():
 
 
 @socketio.on('dissolve_table')
+@locked_table(_data_table_id)
 def handle_dissolve_table(data):
     """解散房间（仅创建者）"""
     try:
@@ -2148,6 +2204,7 @@ def handle_dissolve_table(data):
         emit('error', {'message': '解散房间失败'})
 
 
+@locked_table(_first_arg)
 def check_and_cleanup_table(table_id):
     """立即检查并清理单个房间"""
     try:
@@ -2193,53 +2250,55 @@ def cleanup_empty_tables():
         
         # 2. 清理内存中的房间
         tables_to_remove = []
-        for table_id, table in tables.items():
-            should_remove = False
+        for table_id, table in list(tables.items()):
+            with table_lock(table_id):
+                should_remove = False
             
-            # 检查是否为空房间
-            if len(table.players) == 0:
-                should_remove = True
-                print(f"   发现空房间: {table.title}")
+                # 检查是否为空房间
+                if len(table.players) == 0:
+                    should_remove = True
+                    print(f"   发现空房间: {table.title}")
             
-            # 检查是否只有机器人
-            human_players = [p for p in table.players if not p.is_bot]
-            if len(human_players) == 0 and len(table.players) > 0:
-                should_remove = True
-                print(f"   发现纯机器人房间: {table.title}")
+                # 检查是否只有机器人
+                human_players = [p for p in table.players if not p.is_bot]
+                if len(human_players) == 0 and len(table.players) > 0:
+                    should_remove = True
+                    print(f"   发现纯机器人房间: {table.title}")
             
-            # 检查是否有破产玩家卡住的情况
-            # Not mid-hand (an all-in player has 0 chips behind but is still in the pot), and not in a tournament
-            # (busted players stay seated as observers; the standings need them).
-            if table.hand_in_progress() or table.tournament is not None:
-                broke_players = []
-            else:
-                broke_players = [p for p in table.players if p.chips <= 0]
-            if len(broke_players) > 0:
-                print(f"   发现破产玩家 {len(broke_players)} 个在房间 {table.title}")
-                # 移除破产玩家
-                for player in broke_players:
-                    if player in table.players:
-                        table.players.remove(player)
-                        print(f"     移除破产玩家: {player.nickname}")
+                # 检查是否有破产玩家卡住的情况
+                # Not mid-hand (an all-in player has 0 chips behind but is still in the pot), and not in a tournament
+                # (busted players stay seated as observers; the standings need them).
+                if table.hand_in_progress() or table.tournament is not None:
+                    broke_players = []
+                else:
+                    broke_players = [p for p in table.players if p.chips <= 0]
+                if len(broke_players) > 0:
+                    print(f"   发现破产玩家 {len(broke_players)} 个在房间 {table.title}")
+                    # 移除破产玩家
+                    for player in broke_players:
+                        if player in table.players:
+                            table.players.remove(player)
+                            print(f"     移除破产玩家: {player.nickname}")
             
-            if should_remove:
-                tables_to_remove.append(table_id)
+                if should_remove:
+                    tables_to_remove.append(table_id)
         
         # 移除内存中的房间
         for table_id in tables_to_remove:
-            if table_id in tables:
-                table_title = tables[table_id].title
-                del tables[table_id]
-                pending_departures.pop(table_id, None)
-                print(f"   从内存中清理房间: {table_title}")
+            with table_lock(table_id):
+                if table_id in tables:
+                    table_title = tables[table_id].title
+                    del tables[table_id]
+                    pending_departures.pop(table_id, None)
+                    print(f"   从内存中清理房间: {table_title}")
                 
-                # 清理相关的会话数据
-                if table_id in next_round_votes:
-                    del next_round_votes[table_id]
-                if table_id in table_sessions:
-                    del table_sessions[table_id]
-                if table_id in current_hands:
-                    del current_hands[table_id]
+                    # 清理相关的会话数据
+                    if table_id in next_round_votes:
+                        del next_round_votes[table_id]
+                    if table_id in table_sessions:
+                        del table_sessions[table_id]
+                    if table_id in current_hands:
+                        del current_hands[table_id]
         
         # 3. 清理断开连接的玩家会话
         disconnected_sessions = []
@@ -2283,6 +2342,7 @@ def cleanup_empty_tables():
 
 
 @socketio.on('vote_next_round')
+@locked_table(_data_table_id)
 def handle_vote_next_round(data):
     """处理下一轮投票"""
     try:
@@ -2370,6 +2430,7 @@ def handle_vote_next_round(data):
         print(f"下一轮投票错误: {e}")
         emit('error', {'message': '投票失败'})
 
+@locked_table(_first_arg)
 def start_next_round(table_id):
     """开始下一轮游戏"""
     try:
@@ -2454,6 +2515,7 @@ def build_game_over_data(table) -> Dict:
 
 
 @socketio.on('restart_game')
+@locked_table(lambda data=None, *a, **k: _data_table_id(data) or session_tables.get(request.sid))
 def handle_restart_game(data):
     """整局结束后重新开始：所有玩家筹码重置为初始值，并立即开始新的一手牌"""
     try:
@@ -2503,6 +2565,7 @@ def handle_restart_game(data):
         emit('error', {'message': f'重新开始失败: {str(e)}'})
 
 
+@locked_table(_first_arg)
 def handle_hand_end(table_id, winner, showdown_info):
     """处理手牌结束"""
     try:
