@@ -24,6 +24,9 @@ os.environ.setdefault('POKER_ASYNC_MODE', 'threading')
 with contextlib.redirect_stdout(io.StringIO()):
     import app as A
 from poker_engine.table import GameStage
+from page_session import Browsers
+
+B = Browsers(A)   # a returning player is the same browser (same session cookie) coming back
 
 SCENARIO = sys.argv[1]
 out = {'scenario': SCENARIO, 'errors': []}
@@ -31,7 +34,8 @@ events = {}
 
 
 def client(name):
-    c = A.socketio.test_client(A.app)
+    with contextlib.redirect_stdout(io.StringIO()):
+        c = B.socket(name)
     c.emit('register_player', {'nickname': name})
     ev = c.get_received()
     pid = next(e['args'][0]['player_id'] for e in ev if e['name'] == 'register_response')

@@ -24,6 +24,7 @@ time.sleep = lambda s: _real_sleep(min(s, 0.02))   # bot "thinking" delays, shor
 
 with contextlib.redirect_stdout(io.StringIO()):
     import app as A
+import page_session   # what the page does before its socket: /api/join sets the session cookie
 
 STACK = 300
 HANDS_PER_LEVEL = 2
@@ -73,7 +74,9 @@ def register(c, nick):
 def play(seed):
     random.seed(seed)
     nick = f'RestartTester{seed}'
-    c = A.socketio.test_client(A.app)
+    with contextlib.redirect_stdout(io.StringIO()):
+        web, c = page_session.enter(A, nick)
+    out['cookie'] = page_session.cookie_of(web)   # the browser keeps it across the restart
     me = register(c, nick)
     req = {'title': 'restart room', 'max_players': 4, 'initial_chips': STACK, 'game_mode': 'blinds',
            'tournament': True, 'hands_per_level': HANDS_PER_LEVEL, 'blind_schedule': SCHEDULE,
@@ -114,14 +117,15 @@ def play(seed):
     out['hands_played_at_exit'] = table.tournament.hands_played
 
 
-def reload(mode, tid, nick):
+def reload(mode, tid, nick, cookie):
     out['tables_in_memory_at_start'] = len(A.tables)
     if mode == 'lobby':
         with contextlib.redirect_stdout(io.StringIO()):
             r = A.app.test_client().get('/api/tables')
         rows = [t for t in r.get_json().get('tables', []) if t['id'] == tid]
         out['lobby_row'] = rows[0] if rows else None
-    c = A.socketio.test_client(A.app)
+    with contextlib.redirect_stdout(io.StringIO()):
+        _, c = page_session.enter(A, nick, cookie)   # the same browser, reloaded after the restart
     me = register(c, nick)
     with contextlib.redirect_stdout(io.StringIO()):
         c.emit('join_table', {'table_id': tid})
@@ -156,7 +160,8 @@ def reload(mode, tid, nick):
 def corrupt():
     ids = {}
     for name, extra in [('cash', {}), ('tour', {'tournament': True, 'hands_per_level': 2})]:
-        c = A.socketio.test_client(A.app)   # one creator per room: a player sits at one table at a time
+        with contextlib.redirect_stdout(io.StringIO()):
+            _, c = page_session.enter(A, 'Corrupt_' + name)   # one creator per room: a player sits at one table at a time
         register(c, 'Corrupt_' + name)
         with contextlib.redirect_stdout(io.StringIO()):
             c.emit('create_table', dict({'title': name, 'max_players': 3, 'initial_chips': STACK,
@@ -184,7 +189,7 @@ try:
     elif sys.argv[1] == 'play':
         play(int(sys.argv[2]))
     else:
-        reload(sys.argv[2], sys.argv[3], sys.argv[4])
+        reload(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
 except Exception:  # report, never a silent empty result
     import traceback
     out['exception'] = traceback.format_exc()

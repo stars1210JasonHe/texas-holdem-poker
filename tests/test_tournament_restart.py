@@ -35,8 +35,9 @@ def phases(tmp_path_factory):
     assert play.get('created'), play
     assert not play.get('game_over_before_preconditions'), 'tournament ended before the test preconditions'
     assert play.get('at_hand_end'), play
-    lobby = run_phase(cwd, 'reload', 'lobby', play['table_id'], play['nickname'])
-    join = run_phase(cwd, 'reload', 'join', play['table_id'], play['nickname'])
+    assert play.get('cookie'), play
+    lobby = run_phase(cwd, 'reload', 'lobby', play['table_id'], play['nickname'], play['cookie'])
+    join = run_phase(cwd, 'reload', 'join', play['table_id'], play['nickname'], play['cookie'])
     return play, lobby, join
 
 

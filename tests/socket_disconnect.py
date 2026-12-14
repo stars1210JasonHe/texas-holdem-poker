@@ -17,13 +17,17 @@ time.sleep = lambda s: _real_sleep(min(s, 0.02) if s < 10 else (GRACE if GRACE i
 with contextlib.redirect_stdout(io.StringIO()):
     import app as A
 from poker_engine.player import PlayerStatus
+from page_session import Browsers
+
+B = Browsers(A)   # a reconnect is the same browser (same session cookie) coming back
 
 LIVE = (PlayerStatus.PLAYING, PlayerStatus.ALL_IN)
 
 
 def setup(tag):
-    c = A.socketio.test_client(A.app)
     nick = 'Dc' + tag
+    with contextlib.redirect_stdout(io.StringIO()):
+        c = B.socket(nick)
     with contextlib.redirect_stdout(io.StringIO()):
         c.emit('register_player', {'nickname': nick})
     me = next(e['args'][0]['player_id'] for e in c.get_received() if e['name'] == 'register_response')
@@ -56,7 +60,8 @@ def probe(tag, prepare):
     p = t.get_player(me)
     after_dc = p.status.value
     contender = p.status in LIVE
-    c2 = A.socketio.test_client(A.app)
+    with contextlib.redirect_stdout(io.StringIO()):
+        c2 = B.socket(nick)
     with contextlib.redirect_stdout(io.StringIO()):
         c2.emit('register_player', {'nickname': nick})
         c2.emit('join_table', {'table_id': t.id})
@@ -98,8 +103,8 @@ def allin_setup(tag):
     """Two humans and a bot; A goes all-in through a real action, then B is left to answer it and never does.
     (Setting the all-in by hand used to flake: when the bot had folded, the engine's next check ran the board out
     without B acting.) Returns (a, b, ida, idb, table) or None."""
-    a = A.socketio.test_client(A.app)
-    b = A.socketio.test_client(A.app)
+    with contextlib.redirect_stdout(io.StringIO()):
+        a, b = B.socket('Dc%sA' % tag), B.socket('Dc%sB' % tag)
     with contextlib.redirect_stdout(io.StringIO()):
         a.emit('register_player', {'nickname': 'Dc%sA' % tag})
         b.emit('register_player', {'nickname': 'Dc%sB' % tag})
@@ -176,7 +181,8 @@ def reconnect_cancels_pending_removal():
         a.disconnect()
     _real_sleep(1.5)
     GRACE = None   # the next disconnect waits the real 30 s
-    a2 = A.socketio.test_client(A.app)
+    with contextlib.redirect_stdout(io.StringIO()):
+        a2 = B.socket('DcRA')
     with contextlib.redirect_stdout(io.StringIO()):
         a2.emit('register_player', {'nickname': 'DcRA'})
     _real_sleep(0.3)
