@@ -60,11 +60,12 @@ def _ranks(page, selector):
 
 def test_short_deck_room_plays_a_hand_in_the_browser(tmp_path):
     env = dict(os.environ, POKER_ASYNC_MODE='threading', POKER_PORT=str(PORT), POKER_HOST='127.0.0.1',
+               POKER_ALLOW_WERKZEUG='1',   # the server's stdin is not a terminal here
                PYTHONUTF8='1', PYTHONIOENCODING='utf-8')
     env.pop('POKER_DEBUG', None)
     log = open(tmp_path / 'server.log', 'w', encoding='utf-8')
     server = subprocess.Popen([sys.executable, os.path.join(REPO, 'app.py')], cwd=str(tmp_path), env=env,
-                              stdout=log, stderr=subprocess.STDOUT)
+                              stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
     browser = None
     seen_hole, seen_board = [], []
     try:

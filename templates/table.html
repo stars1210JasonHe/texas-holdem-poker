@@ -789,6 +789,14 @@
         hideActionButtons();
     }
 
+    // 底池限注房间里轮到我时，服务端给出的「最多下注/加注到」总额；其他玩法或不是我的回合返回 null
+    function potLimitMaxFor(myPlayer) {
+        if (!currentTableState || tableVariant().betting !== 'pot_limit') return null;
+        if (!myPlayer || currentTableState.current_player_id !== myPlayer.id) return null;
+        const v = currentTableState.max_raise_to;
+        return (typeof v === 'number') ? v : null;
+    }
+
     // 根据当前模式（下注/加注）同步滑块范围与初值
     function syncBetSlider() {
         const slider = document.getElementById('betSlider');
@@ -797,7 +805,10 @@
         
         const myPlayer = currentTableState.players.find(p => p.id === myPlayerId);
         // 金额表示本轮下注到的总额：上限 = 已下注 + 剩余筹码（即全下）
-        const maxBet = myPlayer ? Math.max(1, myPlayer.chips + myPlayer.current_bet) : 1000;
+        let maxBet = myPlayer ? Math.max(1, myPlayer.chips + myPlayer.current_bet) : 1000;
+        // 底池限注（PLO）：上限由服务端按规则算好（当前下注 + 底池 + 跟注额，已按筹码截断），不在前端重算
+        const potLimitMax = potLimitMaxFor(myPlayer);
+        if (potLimitMax !== null) maxBet = Math.max(1, Math.min(maxBet, potLimitMax));
         // 最小下注 / 最小加注到的金额由服务端按规则计算（最小加注 = 当前下注 + 上一次加注幅度）
         let minBet = currentTableState.current_bet > 0
             ? (currentTableState.min_raise_to || currentTableState.current_bet + currentTableState.big_blind)
@@ -809,6 +820,11 @@
         slider.max = maxBet;
         slider.step = step;
         slider.value = minBet;
+        if (potLimitMax !== null) {
+            input.max = maxBet;
+        } else {
+            input.removeAttribute('max');
+        }
         if (!input.value) {
             input.value = minBet;
         }
@@ -873,6 +889,15 @@
         // 基本操作：弃牌和全下总是可用
         foldBtn.classList.remove('hidden');
         allinBtn.classList.remove('hidden');
+        // 底池限注：筹码超过上限时「全下」按钮实际是下注/加注到底池上限（服务端也按此执行）
+        const me = currentTableState ? currentTableState.players.find(p => p.id === myPlayerId) : null;
+        const potMax = potLimitMaxFor(me);
+        const allinLabel = allinBtn.querySelector('span');
+        if (potMax !== null && me && potMax < me.chips + me.current_bet) {
+            allinLabel.textContent = `${I18N.t('下满底池')} $${potMax}`;
+        } else {
+            allinLabel.textContent = I18N.t('全下');
+        }
 
         if (canCheck) {
             // 可以过牌时，显示过牌和下注
@@ -981,6 +1006,11 @@
 
     function handleYourTurn(data) {
         console.log('轮到你了:', data);
+        // 底池限注：服务端随行动通知给出本次最多下注/加注到的总额
+        if (currentTableState && data.max_raise_to !== undefined) {
+            currentTableState.max_raise_to = data.max_raise_to;
+            currentTableState.current_player_id = myPlayerId;
+        }
         
         // 🎵 音乐集成：轮到我行动时播放紧张音乐
         if (window.musicPlayer) {
@@ -1415,7 +1445,9 @@
         const gameModeInfo = document.getElementById('gameModeInfo');
         const blindInfo = document.getElementById('blindInfo');
         
-        if (tableVariant().forced_bets === 'ante_button_blind') {
+        if (tableVariant().name === 'plo') {
+            gameModeInfo.innerHTML = `🂠 ${I18N.t('底池限注奥马哈')} · ${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
+        } else if (tableVariant().forced_bets === 'ante_button_blind') {
             gameModeInfo.innerHTML = `🃏 ${I18N.t('短牌（6+）')} · ${I18N.t('前注/按钮盲:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
         } else if (currentTableState.game_mode === 'ante') {
             const antePercentage = (currentTableState.ante_percentage * 100).toFixed(1);

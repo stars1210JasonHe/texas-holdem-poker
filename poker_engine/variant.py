@@ -4,7 +4,9 @@ Poker variants: one object that says which deck, how many hole cards, which hand
 for the bots' equity), which betting limit and which forced bets a table plays.
 
 Variant.NLHE reproduces the original Texas Hold'em engine exactly (tests/test_variant_nlhe_unchanged.py
-and tests/test_golden_master.py prove it). Variant.SHORT_DECK is Short Deck (6+) Hold'em.
+and tests/test_golden_master.py prove it). Variant.SHORT_DECK is Short Deck (6+) Hold'em. Variant.PLO is
+Pot-Limit Omaha: 4 hole cards, a hand is exactly 2 hole + 3 board (poker_engine/omaha.py), pot-limit betting
+(poker_engine/pot_limit.py), small + big blind like NLHE.
 
 game_mode ("blinds" / "ante" proportional betting) is an older, NLHE-only table option; it is not a variant.
 """
@@ -20,6 +22,7 @@ ANTE_BUTTON_BLIND = 'ante_button_blind'   # every player antes, the button posts
 
 KIND_HOLDEM = 'holdem'
 KIND_SHORT_DECK = 'short_deck'
+KIND_OMAHA = 'omaha'
 
 
 @dataclass(frozen=True)
@@ -48,11 +51,16 @@ class Variant:
             return HandEvaluator
         if self.kind == KIND_SHORT_DECK:
             return short_deck_evaluator(self.straight_beats_trips)
+        if self.kind == KIND_OMAHA:
+            from .omaha import OmahaEvaluator
+            return OmahaEvaluator
         raise ValueError(f'unknown variant kind {self.kind!r}')
 
     @property
     def bot_eval(self) -> Callable:
-        """Fast evaluator used by the bots' equity: int-encoded cards -> comparable tuple."""
+        """Fast evaluator used by the bots' equity: int-encoded cards -> comparable tuple.
+        Omaha has none (a 5..7-card evaluator would score hold'em hands): equity.py dispatches Omaha to the
+        plo_* functions in omaha.py, and asking for this raises ValueError."""
         from .equity import bot_evaluator
         return bot_evaluator(self.kind, self.straight_beats_trips)
 
@@ -102,4 +110,9 @@ Variant.SHORT_DECK = Variant(
     straight_beats_trips=False,
 )
 
-_REGISTRY = {v.name: v for v in (Variant.NLHE, Variant.SHORT_DECK)}
+Variant.PLO = Variant(
+    name='plo', label_zh='底池限注奥马哈', label_en='Pot-Limit Omaha', kind=KIND_OMAHA,
+    ranks=tuple(range(2, 15)), hole_cards=4, betting=POT_LIMIT, forced_bets=BLINDS,
+)
+
+_REGISTRY = {v.name: v for v in (Variant.NLHE, Variant.SHORT_DECK, Variant.PLO)}

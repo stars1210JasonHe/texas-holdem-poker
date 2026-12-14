@@ -34,6 +34,10 @@ BOARD_CARDS_USED = 3
 # Defaults a bot uses per decision; callers may pass their own. Measured speed: see WIRING.md.
 DEFAULT_ITERATIONS = 1000
 DEFAULT_PREFLOP_ITERATIONS = 6000   # same as equity._preflop_equity_cached; cached per suit class
+# What the bots use preflop (via equity.preflop_equity). There are ~16k suit classes x opponent counts, so the cache
+# rarely hits in play and every miss is paid at decision time: 6000 iterations ~0.15-0.3 s, 2000 a third of that.
+# Standard error at 2000 is ~0.011, below the gaps between the bots' preflop thresholds.
+BOT_PREFLOP_ITERATIONS = 2000
 
 # ---------- card encoding (same as equity.card_to_int: rank * 4 + suit, rank 2..14) ----------
 
@@ -186,6 +190,19 @@ def best_omaha_hand(hole_cards: Sequence[Card], community_cards: Sequence[Card]
 def evaluate_omaha(hole_cards: Sequence[Card], community_cards: Sequence[Card]) -> Tuple[HandRank, List[int]]:
     """Settlement value, the same shape as HandEvaluator.evaluate_hand (compare with HandEvaluator.compare_hands)."""
     return best_omaha_hand(hole_cards, community_cards)[0]
+
+
+class OmahaEvaluator(HandEvaluator):
+    """
+    Settlement evaluator of a PLO table (Variant.PLO.evaluator): the same interface as HandEvaluator, but
+    evaluate_hand applies the Omaha rule (exactly 2 of the 4 hole cards + exactly 3 board cards). Ranking order,
+    compare_hands, hand_to_string and strength are the standard ones. Raises ValueError for anything but 4 hole
+    cards, so a hold'em hand can never be scored here by mistake.
+    """
+
+    @classmethod
+    def evaluate_hand(cls, hole_cards: List[Card], community_cards: List[Card]) -> Tuple[HandRank, List[int]]:
+        return evaluate_omaha(hole_cards, community_cards)
 
 
 def compare_omaha(hole1: Sequence[Card], hole2: Sequence[Card], community_cards: Sequence[Card]) -> int:
