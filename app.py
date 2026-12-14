@@ -3,6 +3,23 @@
 Texas Hold'em Poker Game Main Application
 """
 
+import os
+
+# 运行模式配置（可通过环境变量覆盖，便于 Android 内置服务器等场景）
+#   POKER_ASYNC_MODE: eventlet（默认，PC/局域网）或 threading（Android 单机，无 C 扩展依赖）
+#   POKER_HOST / POKER_PORT: 监听地址与端口（默认 0.0.0.0:8888）
+#   POKER_DEBUG: 是否开启 debug 模式（默认 false；debugger 允许能访问端口的人执行代码，只在本机开发时设为 1）
+POKER_ASYNC_MODE = os.environ.get('POKER_ASYNC_MODE', 'eventlet')
+POKER_HOST = os.environ.get('POKER_HOST', '0.0.0.0')
+POKER_PORT = int(os.environ.get('POKER_PORT', '8888'))
+POKER_DEBUG = os.environ.get('POKER_DEBUG', 'false').lower() in ('1', 'true', 'yes')
+
+# ⚠️ eventlet 模式必须在导入其他库之前完成 monkey patch，
+# 否则 time.sleep 等调用会阻塞整个服务器（所有玩家连接卡死）
+if POKER_ASYNC_MODE == 'eventlet':
+    import eventlet
+    eventlet.monkey_patch()
+
 import uuid
 import time
 import re
@@ -10,7 +27,6 @@ import traceback
 from typing import Dict, List, Optional
 from flask import Flask, request, jsonify, render_template
 from flask_socketio import SocketIO, emit, join_room, leave_room, rooms
-import eventlet
 import threading
 import sqlite3
 from datetime import datetime
@@ -37,7 +53,7 @@ from player_persistence import update_player_chips, get_player
 app = Flask(__name__)
 # Set SECRET_KEY in the environment for sessions that survive a restart; otherwise a random key per run.
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode='eventlet', 
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode=POKER_ASYNC_MODE, 
                   logger=False, engineio_logger=False, ping_timeout=30, ping_interval=25)
 
 # Socket.IO错误处理
@@ -67,13 +83,44 @@ current_hands: Dict[str, int] = {}    # table_id -> hand_id (当前手牌ID)
 # 添加下一轮开始相关的数据结构
 next_round_votes = {}  # {table_id: {player_id: True/False}}
 
+_bot_processing_locks: Dict[str, threading.Lock] = {}
+
+
 def process_bot_actions(table_id: str):
-    """处理机器人动作"""
+    """处理机器人动作。同一牌桌同时只允许一个处理循环，避免两个任务替同一个机器人重复行动"""
+    lock = _bot_processing_locks.setdefault(table_id, threading.Lock())
+    while True:
+        if not lock.acquire(blocking=False):
+            print(f"⏭️ 房间 {table_id} 已有机器人处理在进行，跳过")
+            return None
+        try:
+            result = _process_bot_actions_locked(table_id)
+        finally:
+            lock.release()
+        # 处理结束的瞬间可能有玩家刚行动而被跳过：若仍轮到机器人，则再处理一轮
+        table = tables.get(table_id)
+        if (result and result.get('hand_complete')) or not table or table.game_stage == GameStage.FINISHED:
+            return result
+        current = table.get_current_player()
+        if not (current and current.is_bot):
+            return result
+
+
+def _process_bot_actions_locked(table_id: str):
+    """处理机器人动作（调用方需持有该牌桌的处理锁）"""
     try:
         if table_id not in tables:
             return
         
         table = tables[table_id]
+        
+        # 设置机器人逐步行动回调：每个机器人行动后立即广播桌面状态，让玩家看到节奏
+        def _bot_action_callback(player):
+            try:
+                socketio.emit('table_updated', table.get_table_state(), room=table_id)
+            except Exception as e:
+                print(f"⚠️ 机器人行动广播失败: {e}")
+        table.on_bot_action = _bot_action_callback
         
         # 🔧 修复：如果游戏已结束，不处理机器人动作
         if table.game_stage == GameStage.FINISHED:
@@ -83,13 +130,13 @@ def process_bot_actions(table_id: str):
         # 检查是否有机器人需要行动，如果有就先通知前端
         current_player = table.get_current_player()
         if current_player and current_player.is_bot:
-            # 获取机器人等级和对应的思考时间 - 全部改为0（立即行动）
+            # 获取机器人等级和对应的思考时间 - 每个机器人决策间隔1秒
             from poker_engine.bot import BotLevel
             thinking_delays = {
-                BotLevel.BEGINNER: 0.0,      # 初级 0秒（立即）
-                BotLevel.INTERMEDIATE: 0.0,  # 中级 0秒（立即）
-                BotLevel.ADVANCED: 0.0,      # 高级 0秒（立即）
-                BotLevel.GOD: 0.0            # 德州扑克之神 0秒（立即）
+                BotLevel.BEGINNER: 1.0,      # 初级 1秒
+                BotLevel.INTERMEDIATE: 1.0,  # 中级 1秒
+                BotLevel.ADVANCED: 1.0,      # 高级 1秒
+                BotLevel.GOD: 1.0            # 德州扑克之神 1秒
             }
             delay = thinking_delays.get(current_player.bot_level, 0.0)
             
@@ -295,6 +342,38 @@ def handle_restart_needed(table_id: str, state_type, data: Dict):
         mark_restart_completed(table_id, hand_number, success=False)
 
 
+def get_lan_ips() -> List[str]:
+    """本机的局域网 IPv4 地址（私有网段），默认路由所在网卡排在最前。
+    不包含回环、链路本地以及 100.64.0.0/10（NordVPN、Tailscale 等 VPN 常用）地址"""
+    import socket
+    import ipaddress
+
+    candidates = []
+    try:
+        # 连接一个外部地址（UDP 不会真正发包）以得到默认路由网卡的 IP
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(('8.8.8.8', 80))
+            candidates.append(s.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        candidates += [info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+    except OSError:
+        pass
+
+    ips = []
+    for ip in candidates:
+        addr = ipaddress.ip_address(ip)
+        if addr.is_private and not addr.is_loopback and not addr.is_link_local and ip not in ips:
+            ips.append(ip)
+    return ips
+
+
+def is_bot_practice(table) -> bool:
+    """纯人机练习：牌桌上最多只有 1 名真人玩家。牌型分析/胜率等辅助功能仅在此时可用"""
+    return sum(1 for p in table.players if not p.is_bot) <= 1
+
+
 def validate_nickname(nickname: str) -> bool:
     """验证昵称格式"""
     if not nickname or len(nickname.strip()) == 0:
@@ -391,6 +470,15 @@ def get_tables():
         # 从数据库获取活跃房间
         db_tables = db.get_all_active_tables()
         
+        # 获取请求者已加入的房间（用于大厅显示"进入房间"而不是"房间已满"）
+        player_id = request.args.get('player_id')
+        member_table_ids = set()
+        if player_id:
+            try:
+                member_table_ids = set(db.get_player_table_ids(player_id))
+            except Exception as e:
+                print(f"获取玩家房间列表失败: {e}")
+        
         # 转换为前端需要的格式
         tables_data = []
         for table_data in db_tables:
@@ -420,7 +508,9 @@ def get_tables():
                 'game_mode': table_data.get('game_mode', 'blinds'),
                 'ante_percentage': table_data.get('ante_percentage', 0.02),
                 'created_by': table_data['creator_nickname'],
-                'created_at': table_data['created_at']
+                'created_by_id': table_data['created_by'],
+                'created_at': table_data['created_at'],
+                'is_member': table_id in member_table_ids
             }
             tables_data.append(table_info)
         
@@ -687,6 +777,8 @@ def api_card_tracking():
         if not table:
             # 尝试从数据库恢复（略），这里只查内存
             return jsonify({'success': False, 'message': '房间不存在'}), 404
+        if not is_bot_practice(table):
+            return jsonify({'success': False, 'message': '多名真人玩家同桌，辅助功能已关闭'}), 403
 
         info = table.get_card_tracking_info()
         return jsonify({'success': True, 'data': info})
@@ -697,7 +789,7 @@ def api_card_tracking():
 
 @app.route('/api/win_probability', methods=['POST'])
 def api_win_probability():
-    """胜率计算API，所有玩家可用"""
+    """胜率计算API，仅纯人机练习时可用"""
     try:
         data = request.get_json() or {}
         table_id = data.get('table_id')
@@ -709,6 +801,8 @@ def api_win_probability():
         table = tables.get(table_id)
         if not table:
             return jsonify({'success': False, 'message': '房间不存在'}), 404
+        if not is_bot_practice(table):
+            return jsonify({'success': False, 'message': '多名真人玩家同桌，辅助功能已关闭'}), 403
 
         result = table.calculate_win_probability(player_id)
         if not result:
@@ -800,27 +894,16 @@ def handle_disconnect():
                         'active_tables': active_tables
                     })
             
-            # 立即从所有房间移除断线玩家并检查是否需要清理
-            tables_to_check = []
+            # 玩家断线：标记为断线状态，不移除玩家（30秒内可重连，页面跳转/刷新场景）
             for table_id, table in list(tables.items()):
-                if any(p.id == player_id for p in table.players):
-                    tables_to_check.append(table_id)
-                    # 立即从房间移除断线玩家
-                    table.remove_player(player_id)
-                    print(f"玩家 {nickname} 已从房间 {table.title} 中移除")
-            
-            # 对所有相关房间进行检查
-            for table_id in tables_to_check:
-                if table_id in tables:
-                    table = tables[table_id]
-                    # 现在检查剩余的人类玩家（不需要排除player_id，因为已经移除了）
-                    human_players = [p for p in table.players if not p.is_bot]
-                    if len(human_players) == 0:
-                        print(f"断线导致房间 {table.title} 无人类玩家，立即清理")
-                        check_and_cleanup_table(table_id)
-                    else:
-                        # 广播更新的房间状态
+                for player in table.players:
+                    if player.id == player_id:
+                        if player.status != PlayerStatus.BROKE:
+                            player.status = PlayerStatus.DISCONNECTED
+                            print(f"玩家 {nickname} 在房间 {table.title} 标记为断线")
+                        # 广播更新的房间状态（其他玩家看到"断线"标识）
                         socketio.emit('table_updated', table.get_table_state(), room=table_id)
+                        break
             
             socketio.start_background_task(remove_player_delayed)
             
@@ -862,11 +945,8 @@ def handle_register_player(data):
                     del player_sessions[old_sid]
                 if old_sid in session_tables:
                     del session_tables[old_sid]
-                # 断开旧连接
-                try:
-                    socketio.disconnect(old_sid)
-                except Exception as e:
-                    print(f"断开旧连接失败: {e}")
+                # 不主动断开旧连接：旧页面的客户端会自动重连并重新注册，反过来把新会话挤掉；
+                # 旧会话已从记录中移除，页面关闭时连接会自然断开
             
             print(f"玩家 {nickname} 旧会话已清理")
         
@@ -998,9 +1078,10 @@ def handle_create_table(data):
                 bot_names = {
                     'beginner': ['新手', '菜鸟', '学徒', '小白', '萌新'],
                     'intermediate': ['老司机', '高手', '大神', '专家', '老手'],
-                    'advanced': ['大师', '传奇', '王者', '至尊', '无敌']
+                    'advanced': ['大师', '传奇', '王者', '至尊', '无敌'],
+                    'god': ['德州之神', '扑克天神', '全知全能', '透视眼', '作弊之王']
                 }
-                
+
                 for level, count in bots_config.items():
                     if level in bot_names and count > 0:
                         total_bots_requested += count
@@ -1175,23 +1256,34 @@ def handle_join_table(data):
                         # 重新创建机器人
                         from poker_engine.bot import Bot, BotLevel
                         try:
-                            # 从nickname推断机器人等级
+                            # 优先使用数据库中的机器人等级（创建/添加时已正确记录 bot_level）
                             print(f"🔄 重新创建机器人: {db_player['nickname']}")
-                            if '新手' in db_player['nickname'] or '菜鸟' in db_player['nickname'] or '学徒' in db_player['nickname']:
-                                level = BotLevel.BEGINNER
-                                print(f"  - 检测为初级机器人")
-                            elif '老司机' in db_player['nickname'] or '高手' in db_player['nickname'] or '大神' in db_player['nickname']:
-                                level = BotLevel.INTERMEDIATE
-                                print(f"  - 检测为中级机器人")
-                            elif '大师' in db_player['nickname'] or '传奇' in db_player['nickname'] or '王者' in db_player['nickname']:
-                                level = BotLevel.ADVANCED
-                                print(f"  - 检测为高级机器人")
-                            elif '德州之神' in db_player['nickname'] or '扑克天神' in db_player['nickname'] or '全知全能' in db_player['nickname'] or '透视眼' in db_player['nickname'] or '作弊之王' in db_player['nickname']:
-                                level = BotLevel.GOD
-                                print(f"  - 检测为德州扑克之神机器人")
+                            db_level = db_player.get('bot_level')
+                            if db_level:
+                                try:
+                                    level = BotLevel[db_level.upper()]
+                                    print(f"  - 使用数据库等级: {db_level}")
+                                except KeyError:
+                                    level = BotLevel.BEGINNER
+                                    print(f"  - 数据库等级无效({db_level})，默认为初级机器人")
                             else:
-                                level = BotLevel.BEGINNER
-                                print(f"  - 未匹配，默认为初级机器人")
+                                # 旧数据兜底：从nickname推断机器人等级
+                                print(f"  - 数据库无等级记录，从昵称推断")
+                                if '新手' in db_player['nickname'] or '菜鸟' in db_player['nickname'] or '学徒' in db_player['nickname'] or '小白' in db_player['nickname'] or '萌新' in db_player['nickname']:
+                                    level = BotLevel.BEGINNER
+                                    print(f"  - 检测为初级机器人")
+                                elif '老司机' in db_player['nickname'] or '高手' in db_player['nickname'] or '大神' in db_player['nickname'] or '专家' in db_player['nickname'] or '老手' in db_player['nickname']:
+                                    level = BotLevel.INTERMEDIATE
+                                    print(f"  - 检测为中级机器人")
+                                elif '大师' in db_player['nickname'] or '传奇' in db_player['nickname'] or '王者' in db_player['nickname'] or '至尊' in db_player['nickname'] or '无敌' in db_player['nickname']:
+                                    level = BotLevel.ADVANCED
+                                    print(f"  - 检测为高级机器人")
+                                elif '德州之神' in db_player['nickname'] or '扑克天神' in db_player['nickname'] or '全知全能' in db_player['nickname'] or '透视眼' in db_player['nickname'] or '作弊之王' in db_player['nickname']:
+                                    level = BotLevel.GOD
+                                    print(f"  - 检测为德州扑克之神机器人")
+                                else:
+                                    level = BotLevel.BEGINNER
+                                    print(f"  - 未匹配，默认为初级机器人")
                             
                             bot = Bot(db_player['player_id'], db_player['nickname'], db_player['chips'], level)
                             bot.current_bet = db_player['current_bet']
@@ -1210,12 +1302,33 @@ def handle_join_table(data):
                             player.status = PlayerStatus[db_player['status'].upper()]
                             table.add_player_at_position(player, db_player['position'])
             
+            table_state = table.get_table_state(player_id)
+            # 标记是否处于下一轮投票阶段（一局结束后刷新页面也能恢复投票按钮）
+            table_state['next_round_voting'] = (table.game_stage == GameStage.FINISHED)
+            if table_state['next_round_voting']:
+                human_players = [p for p in table.players if not p.is_bot]
+                votes = next_round_votes.get(table_id, {})
+                table_state['next_round_votes'] = len(votes)
+                table_state['next_round_required'] = len(human_players)
+                table_state['next_round_i_voted'] = player_id in votes
+
             emit('table_joined', {
                 'success': True,
                 'table_id': table_id,
-                'table': table.get_table_state(player_id),
+                'table': table_state,
                 'reconnected': True
             })
+            
+            # 恢复断线玩家的状态（页面跳转/刷新后的重连）
+            table_player = table.get_player(player_id)
+            if table_player and table_player.status == PlayerStatus.DISCONNECTED:
+                if table_player.chips > 0:
+                    table_player.status = (PlayerStatus.WAITING if table.game_stage == GameStage.WAITING
+                                           else PlayerStatus.PLAYING)
+                    print(f"玩家 {nickname} 重连，状态恢复为 {table_player.status.value}")
+                else:
+                    table_player.status = PlayerStatus.BROKE
+                    print(f"玩家 {nickname} 重连，无筹码恢复为观察者")
             
             # 如果游戏正在进行且玩家有手牌，发送手牌
             table_player = table.get_player(player_id)
@@ -1439,9 +1552,9 @@ def handle_start_hand():
         
         table = tables[table_id]
         
-        # 检查玩家数量
-        if len(table.players) < 2:
-            emit('error', {'message': '至少需要2名玩家才能开始游戏'})
+        # 检查玩家数量（筹码为 0 的玩家只能观战）
+        if len([p for p in table.players if p.chips > 0]) < 2:
+            emit('error', {'message': '至少需要2名有筹码的玩家才能开始游戏'})
             return
         
         # 检查游戏状态
@@ -1589,13 +1702,8 @@ def handle_player_action(data):
                     bot_result = process_bot_actions(table_id)  # 使用修改后的函数
                     print(f"🔍 机器人处理结果: {bot_result}")
                     
-                    # 检查机器人动作后是否手牌结束
-                    if bot_result and bot_result.get('hand_complete'):
-                        print(f"🏆 机器人动作导致手牌结束")
-                        hand_ended = True
-                        showdown_info = bot_result.get('showdown_info', {})
-                        winner = bot_result.get('winner')
-                    # 注意：process_bot_actions已经会发送状态更新和行动通知了
+                    # 注意：process_bot_actions 已经会发送状态更新、行动通知，
+                    # 并在手牌结束时调用 handle_hand_end，这里不能再调用一次（否则结算消息重复）
                 except Exception as bot_error:
                     print(f"处理机器人动作时出错: {bot_error}")
                     # 即使机器人处理出错，也要发送状态更新
@@ -1663,6 +1771,79 @@ def handle_leave_table():
         
     except Exception as e:
         print(f"离开房间失败: {e}")
+
+
+@socketio.on('dissolve_table')
+def handle_dissolve_table(data):
+    """解散房间（仅创建者）"""
+    try:
+        session_id = request.sid
+        if session_id not in player_sessions:
+            emit('error', {'message': '请先登录'})
+            return
+        
+        table_id = data.get('table_id')
+        if not table_id or table_id not in tables:
+            emit('error', {'message': '房间不存在'})
+            return
+        
+        player_id = player_sessions[session_id]['player_id']
+        table = tables[table_id]
+        
+        # 校验创建者身份（以数据库记录为准）
+        db_table = db.get_table(table_id)
+        if not db_table or db_table.get('created_by') != player_id:
+            emit('error', {'message': '只有房间创建者才能解散房间'})
+            return
+        
+        title = table.title
+        print(f"💥 创建者解散房间: {title} ({table_id})")
+        
+        # 通知房间内所有玩家（含创建者自己）
+        socketio.emit('table_dissolved', {
+            'table_id': table_id,
+            'title': title,
+            'message': f'房间 "{title}" 已被创建者解散'
+        }, room=table_id)
+        
+        # 清理房间内所有玩家的会话绑定
+        for sid, tid in list(session_tables.items()):
+            if tid == table_id:
+                del session_tables[sid]
+        
+        # 关闭数据库记录（标记 is_active=0 并清理玩家记录）
+        db.close_specific_table(table_id)
+        
+        # 从内存中删除房间
+        del tables[table_id]
+        
+        # 清理相关记录
+        if table_id in next_round_votes:
+            del next_round_votes[table_id]
+        if table_id in table_sessions:
+            del table_sessions[table_id]
+        if table_id in current_hands:
+            del current_hands[table_id]
+        
+        # 广播大厅更新
+        socketio.emit('lobby_update')
+        socketio.emit('stats_update', {
+            'online_players': len(player_sessions),
+            'active_tables': len(tables)
+        })
+        
+        # 给创建者单独确认（如果创建者不在房间连接中）
+        emit('table_dissolved', {
+            'table_id': table_id,
+            'title': title,
+            'message': '房间已解散'
+        })
+        
+    except Exception as e:
+        print(f"解散房间失败: {e}")
+        import traceback
+        traceback.print_exc()
+        emit('error', {'message': '解散房间失败'})
 
 
 def check_and_cleanup_table(table_id):
@@ -1888,14 +2069,7 @@ def start_next_round(table_id):
         if table_id in next_round_votes:
             del next_round_votes[table_id]
         
-        # 重置所有玩家状态
-        for player in table.players:
-            player.status = 'playing'
-            player.current_bet = 0
-            player.total_bet = 0
-            player.has_acted = False
-            player.hole_cards = []
-        
+        # 玩家状态由 start_new_hand 统一重置（有筹码的发牌，输光的转为观战，断线的保持断线）
         # 开始新手牌
         success = table.start_new_hand()
         print(f"🎮 table.start_new_hand() 返回: {success}")
@@ -1939,6 +2113,61 @@ def process_bot_actions_delayed(table_id, delay=1):
     if table_id in tables:
         print(f"🤖 开始处理机器人动作 (table_id: {table_id})")
         process_bot_actions(table_id)
+
+def build_game_over_data(table) -> Dict:
+    """整局结束时的排名信息"""
+    standings = sorted(table.players, key=lambda p: p.chips, reverse=True)
+    champion = standings[0] if standings and standings[0].chips > 0 else None
+    return {
+        'message': f'游戏结束，{champion.nickname} 赢得了全部筹码' if champion else '游戏结束',
+        'champion': champion.nickname if champion else None,
+        'standings': [{'nickname': p.nickname, 'chips': p.chips, 'is_bot': p.is_bot} for p in standings],
+        'initial_chips': table.initial_chips
+    }
+
+
+@socketio.on('restart_game')
+def handle_restart_game(data):
+    """整局结束后重新开始：所有玩家筹码重置为初始值，并立即开始新的一手牌"""
+    try:
+        session_id = request.sid
+        if session_id not in player_sessions:
+            emit('error', {'message': '请先登录'})
+            return
+        table_id = (data or {}).get('table_id') or session_tables.get(session_id)
+        table = tables.get(table_id)
+        if not table:
+            emit('error', {'message': '房间不存在'})
+            return
+        player_id = player_sessions[session_id]['player_id']
+        if not table.get_player(player_id):
+            emit('error', {'message': '您不在该房间中'})
+            return
+        if len([p for p in table.players if p.chips > 0]) >= 2:
+            emit('error', {'message': '游戏尚未结束，无法重新开始'})
+            return
+        
+        for player in table.players:
+            player.chips = table.initial_chips
+            if player.status != PlayerStatus.DISCONNECTED:
+                player.status = PlayerStatus.WAITING
+            if not player.is_bot:
+                update_player_chips(player.id, player.chips)
+        table.game_stage = GameStage.WAITING
+        if table_id in next_round_votes:
+            del next_round_votes[table_id]
+        
+        print(f"🔄 房间 {table.title} 重新开始，所有玩家筹码重置为 ${table.initial_chips}")
+        socketio.emit('game_restarted', {
+            'message': f'重新开始！所有玩家筹码重置为 ${table.initial_chips}',
+            'initial_chips': table.initial_chips,
+            'table': table.get_table_state()
+        }, room=table_id)
+        start_next_round(table_id)
+    except Exception as e:
+        print(f"重新开始失败: {e}")
+        emit('error', {'message': f'重新开始失败: {str(e)}'})
+
 
 def handle_hand_end(table_id, winner, showdown_info):
     """处理手牌结束"""
@@ -1989,7 +2218,8 @@ def handle_hand_end(table_id, winner, showdown_info):
             hand_id = current_hands[table_id]
             winner_id = winner_player.id if winner_player else None
             winner_nickname = winner_player.nickname if winner_player else None
-            winning_amount = showdown_info.get('pot', table.pot)
+            winning_amount = (showdown_info['winners'][0]['amount'] if showdown_info.get('winners')
+                              else showdown_info.get('pot', table.pot))
             community_cards = [card.to_dict() for card in table.community_cards]
             
             log_hand_ended(hand_id, winner_id, winner_nickname, 
@@ -2005,18 +2235,23 @@ def handle_hand_end(table_id, winner, showdown_info):
         winner_message = "手牌结束"
         showdown_players = []
         
-        if winner_player:
-            # 计算获胜奖金 - 使用底池数量
+        if showdown_info.get('winners'):
+            # 引擎按边池/平分结算后的真实赢得金额（可能有多名赢家）
+            winner_list = [{'nickname': w['nickname'], 'chips': w['chips'], 'amount': w['amount']}
+                           for w in showdown_info['winners']]
+            names = '、'.join(w['nickname'] for w in winner_list)
+            if showdown_info.get('win_reason') == 'others_folded':
+                winner_message = f"手牌结束，{names} 获胜（其他玩家弃牌）"
+            else:
+                winner_message = f"手牌结束，{names} 获胜"
+        elif winner_player:
             winning_amount = showdown_info.get('pot', table.pot)
             winner_list = [{
-                'nickname': winner_player.nickname, 
+                'nickname': winner_player.nickname,
                 'chips': winner_player.chips,
-                'amount': winning_amount  # 添加奖金信息
+                'amount': winning_amount
             }]
-            if showdown_info.get('win_reason') == 'others_folded':
-                winner_message = f"手牌结束，{winner_player.nickname} 获胜（其他玩家弃牌）"
-            else:
-                winner_message = f"手牌结束，{winner_player.nickname} 获胜"
+            winner_message = f"手牌结束，{winner_player.nickname} 获胜"
         
         # 如果有摊牌信息，添加详细信息
         if showdown_info.get('is_showdown') and showdown_info.get('showdown_players'):
@@ -2032,7 +2267,8 @@ def handle_hand_end(table_id, winner, showdown_info):
                     'hand_description': player_info['hand_description'],
                     'rank': player_info['rank'],
                     'result': player_info['result'],
-                    'winnings': player_info['winnings']
+                    'winnings': player_info['winnings'],
+                    'returned': player_info.get('returned', 0)
                 })
         else:
             print(f"🃏 没有摊牌信息或不是摊牌: is_showdown={showdown_info.get('is_showdown')}, players={len(showdown_info.get('showdown_players', []))}")
@@ -2046,7 +2282,8 @@ def handle_hand_end(table_id, winner, showdown_info):
             'showdown_info': {
                 'is_showdown': showdown_info.get('is_showdown', False),
                 'community_cards': showdown_info.get('community_cards', []),
-                'showdown_players': showdown_players
+                'showdown_players': showdown_players,
+                'pots': showdown_info.get('pots', [])
             }
         }
         
@@ -2063,9 +2300,10 @@ def handle_hand_end(table_id, winner, showdown_info):
         # 检查是否还有足够玩家继续游戏
         active_players = [p for p in table.players if p.chips > 0]
         if len(active_players) < 2:
-            socketio.emit('game_over', {
-                'message': '游戏结束，玩家筹码不足'
-            }, room=table_id)
+            # 只剩一名玩家有筹码：整局结束，前端显示排名并可选择重新开始
+            if table_id in next_round_votes:
+                del next_round_votes[table_id]
+            socketio.emit('game_over', build_game_over_data(table), room=table_id)
             return
         
         # 提示开始下一轮投票
@@ -2214,19 +2452,6 @@ if __name__ == '__main__':
         print("🃏 德州扑克游戏服务器启动中...")
         print("📊 数据库初始化完成")
         
-        # 启动时进行数据库修复和清理
-        print("🔧 执行启动修复...")
-        try:
-            import subprocess
-            result = subprocess.run(['python', 'fix_database_issues.py'], 
-                                  capture_output=True, text=True, timeout=30)
-            if result.returncode == 0:
-                print("✅ 数据库修复完成")
-            else:
-                print(f"⚠️ 数据库修复警告: {result.stderr}")
-        except Exception as e:
-            print(f"⚠️ 数据库修复失败: {e}")
-        
         # 启动时清理空房间
         print("🧹 初始清理...")
         cleanup_empty_tables()
@@ -2242,35 +2467,19 @@ if __name__ == '__main__':
                 except Exception as e:
                     print(f"❌ 定期维护出错: {e}")
         
-        # 启动长期清理任务  
-        def long_term_cleanup():
-            import time
-            while True:
-                time.sleep(3600)  # 每小时执行一次深度清理
-                try:
-                    print("🔧 执行每小时深度维护...")
-                    import subprocess
-                    result = subprocess.run(['python', 'fix_database_issues.py'], 
-                                          capture_output=True, text=True, timeout=60)
-                    if result.returncode == 0:
-                        print("✅ 深度维护完成")
-                    else:
-                        print(f"⚠️ 深度维护警告")
-                except Exception as e:
-                    print(f"❌ 深度维护失败: {e}")
-        
         # 启动维护线程
         maintenance_thread = threading.Thread(target=periodic_maintenance, daemon=True)
         maintenance_thread.start()
         
-        cleanup_thread = threading.Thread(target=long_term_cleanup, daemon=True)
-        cleanup_thread.start()
-        
-        print(f"🌐 服务器地址: http://<本机IP>:{os.environ.get('POKER_PORT', '8888')}")
+        print(f"🌐 本机访问: http://localhost:{POKER_PORT}")
+        if POKER_HOST in ('0.0.0.0', '::'):
+            lan_ips = get_lan_ips()
+            for ip in lan_ips:
+                print(f"📱 局域网访问: http://{ip}:{POKER_PORT}  （同一 Wi-Fi / 局域网下的手机、电脑）")
+            if not lan_ips:
+                print("📱 未检测到局域网 IP，其他设备可能无法连接")
+            print(f"   （后面日志里的 0.0.0.0:{POKER_PORT} 表示监听所有网卡，不能直接在浏览器打开）")
         print("🎮 游戏已准备就绪！")
-        print("⚙️ 自动维护已启动 (每3分钟快速维护，每小时深度维护)")
+        print("⚙️ 自动维护已启动 (每3分钟清理空房间)")
     
-    # POKER_HOST=0.0.0.0 (default) lets other devices on the LAN join; POKER_DEBUG=1 only for local development:
-    # the debugger allows code execution by anyone who can reach the port.
-    socketio.run(app, host=os.environ.get('POKER_HOST', '0.0.0.0'), port=int(os.environ.get('POKER_PORT', '8888')),
-                 debug=os.environ.get('POKER_DEBUG') == '1') 
+    socketio.run(app, host=POKER_HOST, port=POKER_PORT, debug=POKER_DEBUG) 

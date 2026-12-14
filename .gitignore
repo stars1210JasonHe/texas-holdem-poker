@@ -27,6 +27,7 @@ env/
 ENV/
 .venv/
 .env/
+poker_env/
 
 # Database files (keep structure but not data)
 *.db
@@ -80,3 +81,8 @@ coverage.xml
 poker_env/
 node_modules/
 test-results/
+
+# Node / Playwright
+playwright-report/
+# Local temp
+.tmp/

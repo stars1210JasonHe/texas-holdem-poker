@@ -9,22 +9,23 @@
         <div class="bg-gray-800 rounded-xl p-4 mb-4 border border-gray-700">
             <div class="flex justify-between items-center">
                 <div>
-                    <h1 class="text-xl font-bold text-white" id="tableTitle">牌桌</h1>
+                    <h1 class="text-xl font-bold text-white" id="tableTitle" data-i18n="牌桌">牌桌</h1>
                     <p class="text-gray-300 text-sm">
-                        <span id="gameModeInfo">盲注: <span id="blindInfo">10/20</span></span> | 
-                        底池: <span id="potAmount">0</span> | 
-                        手牌: <span id="handNumber">0</span>
+                        <span id="gameModeInfo"><span data-i18n="盲注:">盲注:</span> <span id="blindInfo">10/20</span></span> | 
+                        <span data-i18n="底池:">底池:</span> <span id="potAmount">0</span> | 
+                        <span data-i18n="当前下注:">当前下注:</span> <span id="currentBetDisplay">0</span> | 
+                        <span data-i18n="手牌:">手牌:</span> <span id="handNumber">0</span>
                     </p>
                 </div>
                 <div class="flex space-x-2">
                     <button id="startHandBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm hidden">
-                        开始游戏
+                        <span data-i18n="开始游戏">开始游戏</span>
                     </button>
                     <button id="addBotBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm">
-                        🤖 添加机器人
+                        🤖 <span data-i18n="添加机器人">添加机器人</span>
                     </button>
                     <button id="leaveTableBtn" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded text-sm">
-                        离开牌桌
+                        <span data-i18n="离开牌桌">离开牌桌</span>
                     </button>
                 </div>
             </div>
@@ -34,12 +35,23 @@
         <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
             <!-- 公共牌区域 -->
             <div class="text-center mb-8">
-                <h3 class="text-lg font-semibold text-white mb-4">公共牌</h3>
+                <h3 class="text-lg font-semibold text-white mb-4" data-i18n="公共牌">公共牌</h3>
                 <div id="communityCards" class="flex justify-center space-x-2 mb-4">
                     <!-- 公共牌将在这里显示 -->
                 </div>
                 <div class="text-xl font-bold text-yellow-400">
-                    底池: $<span id="potDisplay">0</span>
+                    <span data-i18n="底池:">底池:</span> $<span id="potDisplay">0</span>
+                </div>
+
+                <!-- 牌型分析面板 -->
+                <div id="handAnalysisPanel" class="mt-4 bg-gray-900/60 rounded-lg p-3 border border-gray-700 text-left">
+                    <div class="flex items-center justify-between mb-2">
+                        <h4 class="text-sm font-bold text-white">🔍 <span data-i18n="牌型分析">牌型分析</span></h4>
+                        <span id="analysisMeta" class="text-xs text-gray-500"></span>
+                    </div>
+                    <div id="analysisBoardBest" class="text-sm text-gray-300 mb-1"></div>
+                    <div id="analysisMyStrength" class="text-sm mb-2"></div>
+                    <div id="analysisOppDist" class="text-xs space-y-1"></div>
                 </div>
             </div>
 
@@ -50,7 +62,7 @@
 
             <!-- 您的手牌 -->
             <div class="bg-gray-700 rounded-lg p-4 mb-4">
-                <h3 class="text-lg font-semibold text-white mb-2">您的手牌</h3>
+                <h3 class="text-lg font-semibold text-white mb-2" data-i18n="您的手牌">您的手牌</h3>
                 <div id="myCards" class="flex space-x-2">
                     <!-- 手牌将在这里显示 -->
                 </div>
@@ -60,72 +72,83 @@
             <div id="actionButtons" class="bg-gray-700 rounded-lg p-4 hidden">
                 <div class="flex flex-wrap gap-2 justify-center">
                     <button id="foldBtn" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded">
-                        弃牌
+                        <span data-i18n="弃牌">弃牌</span>
                     </button>
                     <button id="checkBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded hidden">
-                        过牌
+                        <span data-i18n="过牌">过牌</span>
                     </button>
                     <button id="callBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded hidden">
-                        跟注 $<span id="callAmount">0</span>
+                        <span data-i18n="跟注">跟注</span> $<span id="callAmount">0</span>
                     </button>
                     <button id="betBtn" class="bg-yellow-600 hover:bg-yellow-700 text-white px-4 py-2 rounded">
-                        下注
+                        <span data-i18n="下注">下注</span>
                     </button>
                     <button id="raiseBtn" class="bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded hidden">
-                        加注
+                        <span data-i18n="加注">加注</span>
                     </button>
                     <button id="allinBtn" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded">
-                        全下
+                        <span data-i18n="全下">全下</span>
                     </button>
                 </div>
                 
                 <!-- 下注输入 -->
                 <div id="betInputArea" class="mt-4 text-center hidden">
-                    <input 
-                        type="number" 
-                        id="betAmount" 
-                        class="bg-gray-600 text-white px-3 py-2 rounded mr-2"
-                        placeholder="输入金额"
-                        min="1"
-                    >
-                    <button id="confirmBetBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded">
-                        确认
-                    </button>
-                    <button id="cancelBetBtn" class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded">
-                        取消
-                    </button>
+                    <div class="flex flex-wrap items-center justify-center gap-3">
+                        <input 
+                            type="number" 
+                            id="betAmount" 
+                            class="bg-gray-600 text-white px-3 py-2 rounded w-32"
+                            placeholder="输入金额"
+                            data-i18n-placeholder="输入金额"
+                            min="1"
+                        >
+                        <input 
+                            type="range" 
+                            id="betSlider" 
+                            class="w-48 sm:w-56 accent-yellow-500"
+                            min="1" max="1000" step="10" value="100"
+                            title="拖动调整下注金额"
+                            data-i18n-title="拖动调整下注金额"
+                        >
+                        <button id="confirmBetBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded">
+                            <span data-i18n="确认">确认</span>
+                        </button>
+                        <button id="cancelBetBtn" class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded">
+                            <span data-i18n="取消">取消</span>
+                        </button>
+                    </div>
                 </div>
             </div>
 
             <!-- 下一轮投票区域 -->
             <div id="nextRoundVote" class="bg-yellow-600 rounded-lg p-4 mt-4 hidden">
-                <h3 class="text-lg font-semibold text-white mb-2">准备开始下一轮？</h3>
+                <h3 class="text-lg font-semibold text-white mb-2" data-i18n="准备开始下一轮？">准备开始下一轮？</h3>
                 <div class="mb-3">
-                    <p class="text-white text-sm" id="voteStatus">等待玩家投票...</p>
+                    <p class="text-white text-sm" id="voteStatus" data-i18n="等待玩家投票...">等待玩家投票...</p>
                     <div class="text-xs text-yellow-100 mt-1" id="votedPlayers"></div>
                 </div>
-                <button id="voteNextRoundBtn" class="bg-white hover:bg-gray-100 text-yellow-600 px-6 py-2 rounded font-bold transition-colors w-full">
-                    开始下一轮
+                <button id="voteNextRoundBtn" class="bg-green-500 hover:bg-green-400 active:bg-green-600 text-white px-6 py-2.5 rounded-lg font-bold transition-all shadow-lg shadow-green-900/40 w-full text-lg">
+                    🎮 <span data-i18n="开始下一轮">开始下一轮</span>
                 </button>
             </div>
 
             <!-- 游戏状态调试 -->
             <div class="bg-gray-700 rounded-lg p-4 mt-4">
-                <h3 class="text-lg font-semibold text-white mb-2">游戏状态 
+                <h3 class="text-lg font-semibold text-white mb-2"><span data-i18n="游戏状态">游戏状态</span> 
                     <button id="refreshStateBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-2 py-1 rounded text-xs ml-2">
-                        刷新
+                        <span data-i18n="刷新">刷新</span>
                     </button>
                 </h3>
                 <div id="gameStateInfo" class="text-sm text-gray-300">
-                    <div class="text-gray-500">点击刷新查看状态</div>
+                    <div class="text-gray-500" data-i18n="点击刷新查看状态">点击刷新查看状态</div>
                 </div>
             </div>
 
             <!-- 操作记录 -->
             <div class="bg-gray-700 rounded-lg p-4 mt-4">
-                <h3 class="text-lg font-semibold text-white mb-2">操作记录</h3>
+                <h3 class="text-lg font-semibold text-white mb-2" data-i18n="操作记录">操作记录</h3>
                 <div id="actionLog" class="max-h-40 overflow-y-auto text-sm text-gray-300">
-                    <div class="text-gray-500">暂无操作记录</div>
+                    <div class="text-gray-500" data-i18n="暂无操作记录">暂无操作记录</div>
                 </div>
             </div>
 
@@ -153,6 +176,242 @@
     let currentTableState = null;
     let myPlayerId = null;
     let actionLog = [];
+    let myHoleCards = null; // 我的底牌（用于牌型分析与胜率计算）
+
+    // ========== 手牌评估器（与 poker_engine/hand_evaluator.py 逻辑一致）==========
+    const HAND_NAMES = ['', '高牌', '一对', '两对', '三条', '顺子', '同花', '葫芦', '四条', '同花顺', '皇家同花顺'];
+
+    function rankToStr(v) {
+        return {2:'2',3:'3',4:'4',5:'5',6:'6',7:'7',8:'8',9:'9',10:'10',11:'J',12:'Q',13:'K',14:'A'}[v] || String(v);
+    }
+
+    // 评估任意张数牌的最好牌型（对应 Python _evaluate_cards）
+    function evaluateAny(cards) {
+        if (cards.length === 0) return { rank: 1, kickers: [] };
+        const ranks = cards.map(c => c.value);
+        const suits = cards.map(c => c.suit);
+        const rankCounts = {};
+        ranks.forEach(r => { rankCounts[r] = (rankCounts[r] || 0) + 1; });
+        const sortedRanks = [...ranks].sort((a, b) => b - a);
+        const uniqueRanks = [...new Set(ranks)].sort((a, b) => b - a);
+        const isFlush = new Set(suits).size === 1 && cards.length === 5;
+        const st = isStraightRanks(uniqueRanks);
+
+        const pairs = [], threes = [], fours = [];
+        Object.keys(rankCounts).forEach(r => {
+            const rank = parseInt(r), count = rankCounts[r];
+            if (count === 2) pairs.push(rank);
+            else if (count === 3) threes.push(rank);
+            else if (count === 4) fours.push(rank);
+        });
+        pairs.sort((a, b) => b - a);
+        threes.sort((a, b) => b - a);
+        fours.sort((a, b) => b - a);
+
+        if (st.is && isFlush) {
+            return st.high === 14 ? { rank: 10, kickers: [14] } : { rank: 9, kickers: [st.high] };
+        }
+        if (fours.length) {
+            const kicker = uniqueRanks.find(r => !fours.includes(r)) || 0;
+            return { rank: 8, kickers: [fours[0], kicker] };
+        }
+        if (threes.length && pairs.length) {
+            return { rank: 7, kickers: [threes[0], pairs[0]] };
+        }
+        if (isFlush) {
+            return { rank: 6, kickers: sortedRanks.slice(0, 5) };
+        }
+        if (st.is) {
+            return { rank: 5, kickers: [st.high] };
+        }
+        if (threes.length) {
+            const kickers = uniqueRanks.filter(r => !threes.includes(r)).slice(0, 2);
+            return { rank: 4, kickers: [threes[0], ...kickers] };
+        }
+        if (pairs.length >= 2) {
+            const kickers = uniqueRanks.filter(r => !pairs.includes(r)).slice(0, 1);
+            return { rank: 3, kickers: [...pairs.slice(0, 2), ...kickers] };
+        }
+        if (pairs.length === 1) {
+            const kickers = uniqueRanks.filter(r => !pairs.includes(r)).slice(0, 3);
+            return { rank: 2, kickers: [pairs[0], ...kickers] };
+        }
+        return { rank: 1, kickers: sortedRanks.slice(0, 5) };
+    }
+
+    // 检查顺子（uniqueRanks 已降序）
+    function isStraightRanks(uniqueRanks) {
+        if (uniqueRanks.length < 5) return { is: false, high: 0 };
+        for (let i = 0; i <= uniqueRanks.length - 5; i++) {
+            if (uniqueRanks[i] - uniqueRanks[i + 4] === 4) return { is: true, high: uniqueRanks[i] };
+        }
+        const s = new Set(uniqueRanks);
+        if (s.has(14) && s.has(2) && s.has(3) && s.has(4) && s.has(5)) return { is: true, high: 5 };
+        return { is: false, high: 0 };
+    }
+
+    // 7张（或任意张）牌中选最好5张（对应 Python evaluate_hand）
+    function evaluateHand(cards) {
+        if (cards.length < 5) return evaluateAny(cards);
+        let best = { rank: 0, kickers: [] };
+        const n = cards.length;
+        for (let i = 0; i < n - 4; i++)
+            for (let j = i + 1; j < n - 3; j++)
+                for (let k = j + 1; k < n - 2; k++)
+                    for (let l = k + 1; l < n - 1; l++)
+                        for (let m = l + 1; m < n; m++) {
+                            const h = evaluateAny([cards[i], cards[j], cards[k], cards[l], cards[m]]);
+                            if (h.rank > best.rank || (h.rank === best.rank && kickersCompare(h.kickers, best.kickers) > 0)) {
+                                best = h;
+                            }
+                        }
+        return best;
+    }
+
+    // kickers 逐位比较
+    function kickersCompare(a, b) {
+        for (let i = 0; i < Math.max(a.length, b.length); i++) {
+            const x = a[i] || 0, y = b[i] || 0;
+            if (x !== y) return x > y ? 1 : -1;
+        }
+        return 0;
+    }
+
+    // 两手牌比较：1/0/-1
+    function compareHands(h1, h2) {
+        if (h1.rank !== h2.rank) return h1.rank > h2.rank ? 1 : -1;
+        return kickersCompare(h1.kickers, h2.kickers);
+    }
+
+    // 牌型中文描述（对应 Python hand_to_string）
+    function handToString(hand) {
+        const k = hand.kickers;
+        switch (hand.rank) {
+            case 10: return I18N.t('皇家同花顺');
+            case 9: return I18N.t('{0}高同花顺', rankToStr(k[0]));
+            case 8: return I18N.t('四条{0}', rankToStr(k[0]));
+            case 7: return I18N.t('{0}满{1}', rankToStr(k[0]), rankToStr(k[1]));
+            case 6: return I18N.t('{0}高同花', rankToStr(k[0]));
+            case 5: return I18N.t('{0}高顺子', rankToStr(k[0]));
+            case 4: return I18N.t('三条{0}', rankToStr(k[0]));
+            case 3: return I18N.t('{0}和{1}两对', rankToStr(k[0]), rankToStr(k[1]));
+            case 2: return I18N.t('一对{0}', rankToStr(k[0]));
+            default: return I18N.t('{0}高牌', rankToStr(k[0]));
+        }
+    }
+
+    // ========== 牌型分析（公共牌最佳 + 我的牌型/胜率 + 对手可能牌型分布）==========
+    const ANALYSIS_BAR_COLORS = {
+        1: 'bg-gray-500', 2: 'bg-blue-500', 3: 'bg-cyan-500', 4: 'bg-teal-500',
+        5: 'bg-green-500', 6: 'bg-lime-500', 7: 'bg-yellow-500', 8: 'bg-orange-500',
+        9: 'bg-red-500', 10: 'bg-purple-500'
+    };
+
+    let analysisTimer = null;
+    function scheduleBoardAnalysis() {
+        if (analysisTimer) clearTimeout(analysisTimer);
+        analysisTimer = setTimeout(analyzeBoardStrength, 150);
+    }
+
+    function analyzeBoardStrength() {
+        const panel = document.getElementById('handAnalysisPanel');
+        const boardBestEl = document.getElementById('analysisBoardBest');
+        const myStrengthEl = document.getElementById('analysisMyStrength');
+        const oppDistEl = document.getElementById('analysisOppDist');
+        const metaEl = document.getElementById('analysisMeta');
+        if (!panel || !currentTableState) return;
+
+        // 仅纯人机练习（最多 1 名真人）启用；2 名及以上真人同桌时关闭，保证公平
+        const humanCount = (currentTableState.players || []).filter(p => !p.is_bot).length;
+        if (humanCount >= 2) {
+            if (boardBestEl) boardBestEl.innerHTML = '<span class="text-gray-500">🔒 ' + I18N.t('多名真人玩家同桌，牌型分析已关闭（仅人机练习可用）') + '</span>';
+            if (myStrengthEl) myStrengthEl.innerHTML = '';
+            if (oppDistEl) oppDistEl.innerHTML = '';
+            if (metaEl) metaEl.textContent = '';
+            return;
+        }
+
+        const board = currentTableState.community_cards || [];
+        const stage = currentTableState.game_stage || '';
+        if (board.length < 3 || ['waiting', 'pre_flop', 'finished'].includes(stage)) {
+            if (boardBestEl) boardBestEl.innerHTML = board.length < 3
+                ? '<span class="text-gray-500">🃏 ' + I18N.t('翻牌后显示牌型分析') + '</span>' : '';
+            if (myStrengthEl) myStrengthEl.innerHTML = '';
+            if (oppDistEl) oppDistEl.innerHTML = '';
+            if (metaEl) metaEl.textContent = '';
+            return;
+        }
+
+        // 异步计算，避免阻塞界面
+        setTimeout(() => {
+            const t0 = performance.now();
+
+            // 1. 公共牌当前最佳组合
+            const boardBest = evaluateHand(board);
+            let html = `<span class="text-gray-400">${I18N.t('公共牌最佳:')}</span> <span class="text-yellow-400 font-semibold">${handToString(boardBest)}</span>`;
+
+            // 2. 构建剩余牌组（排除公共牌和我的底牌）
+            const seen = new Set();
+            board.forEach(c => seen.add(c.suit + '|' + c.value));
+            const myCards = (myHoleCards && myHoleCards.length === 2) ? myHoleCards : null;
+            if (myCards) myCards.forEach(c => seen.add(c.suit + '|' + c.value));
+            const deck = [];
+            ['♠', '♥', '♦', '♣'].forEach(s => {
+                for (let v = 2; v <= 14; v++) {
+                    if (!seen.has(s + '|' + v)) deck.push({ suit: s, value: v });
+                }
+            });
+
+            // 3. 枚举对手任意两张剩余牌，统计牌型分布 + 我的胜率
+            const dist = {};
+            let total = 0, wins = 0, ties = 0;
+            const myBest = myCards ? evaluateHand([...myCards, ...board]) : null;
+            for (let i = 0; i < deck.length; i++) {
+                for (let j = i + 1; j < deck.length; j++) {
+                    const oppHand = evaluateHand([deck[i], deck[j], ...board]);
+                    dist[oppHand.rank] = (dist[oppHand.rank] || 0) + 1;
+                    total++;
+                    if (myBest) {
+                        const cmp = compareHands(myBest, oppHand);
+                        if (cmp > 0) wins++;
+                        else if (cmp === 0) ties++;
+                    }
+                }
+            }
+
+            // 4. 渲染：我的牌型与胜率
+            if (myStrengthEl) {
+                if (myBest) {
+                    const winPct = (wins / total * 100).toFixed(1);
+                    const tiePct = (ties / total * 100).toFixed(1);
+                    myStrengthEl.innerHTML = `<span class="text-gray-400">${I18N.t('我的牌型:')}</span> <span class="text-cyan-300 font-semibold">${handToString(myBest)}</span> &nbsp;|&nbsp; <span class="text-gray-400">${I18N.t('对单对手胜率:')}</span> <span class="text-green-400 font-semibold">${winPct}%</span>${ties ? ` <span class="text-gray-500">(平局 ${tiePct}%)</span>` : ''}`;
+                } else {
+                    myStrengthEl.innerHTML = '';
+                }
+            }
+
+            // 5. 渲染：对手可能牌型分布
+            if (oppDistEl) {
+                const maxPct = Math.max(...Object.values(dist).map(c => c / total * 100));
+                let rows = '';
+                for (let r = 1; r <= 10; r++) {
+                    if (!dist[r]) continue;
+                    const pct = dist[r] / total * 100;
+                    const barWidth = (pct / maxPct * 100).toFixed(1);
+                    rows += `<div class="flex items-center gap-2">
+                        <span class="w-14 text-gray-300">${I18N.t(HAND_NAMES[r])}</span>
+                        <div class="flex-1 bg-gray-700 rounded h-2.5 overflow-hidden">
+                            <div class="h-full ${ANALYSIS_BAR_COLORS[r]}" style="width:${barWidth}%"></div>
+                        </div>
+                        <span class="w-12 text-right text-gray-400">${pct.toFixed(1)}%</span>
+                    </div>`;
+                }
+                oppDistEl.innerHTML = `<div class="text-gray-400 mb-1">${I18N.t('对手可能牌型分布 ({0} 种组合):', total)}</div>` + rows;
+            }
+
+            if (metaEl) metaEl.textContent = I18N.t('计算耗时 {0}ms', (performance.now() - t0).toFixed(0));
+        }, 30);
+    }
 
     document.addEventListener('DOMContentLoaded', function() {
         console.log('🎯 DOMContentLoaded 事件触发');
@@ -295,6 +554,17 @@
         document.getElementById('confirmBetBtn').addEventListener('click', confirmBet);
         document.getElementById('cancelBetBtn').addEventListener('click', hideBetInput);
         
+        // 下注滑块与文本框双向联动
+        document.getElementById('betSlider').addEventListener('input', function() {
+            document.getElementById('betAmount').value = this.value;
+        });
+        document.getElementById('betAmount').addEventListener('input', function() {
+            const slider = document.getElementById('betSlider');
+            let v = parseInt(this.value) || 0;
+            v = Math.max(parseInt(slider.min) || 1, Math.min(v, parseInt(slider.max) || 1000));
+            slider.value = v;
+        });
+        
         // 下一轮投票
         document.getElementById('voteNextRoundBtn').addEventListener('click', voteNextRound);
         
@@ -335,9 +605,26 @@
         socket.on('show_next_round_vote', handleShowNextRoundVote);
         socket.on('next_round_vote_update', handleNextRoundVoteUpdate);
         socket.on('new_hand_started', handleNewHandStarted);
-        
+
+        // 整局结束（只剩一名玩家有筹码）与重新开始
+        socket.on('game_over', handleGameOver);
+        socket.on('game_restarted', handleGameRestarted);
+
         // 机器人思考事件
         socket.on('bot_thinking', handleBotThinking);
+        
+        // 房间被创建者解散
+        socket.on('table_dissolved', handleTableDissolved);
+    }
+
+    // 房间被解散：提示并跳回大厅
+    function handleTableDissolved(data) {
+        console.log('💥 房间被解散:', data);
+        showNotification(data.message || '房间已被解散', 'error', 4000);
+        // 延迟跳转，让玩家看到提示
+        setTimeout(() => {
+            location.href = '/lobby';
+        }, 1500);
     }
 
     function connectToTable() {
@@ -487,20 +774,46 @@
         hideActionButtons();
     }
 
+    // 根据当前模式（下注/加注）同步滑块范围与初值
+    function syncBetSlider() {
+        const slider = document.getElementById('betSlider');
+        const input = document.getElementById('betAmount');
+        if (!slider || !currentTableState) return;
+        
+        const myPlayer = currentTableState.players.find(p => p.id === myPlayerId);
+        // 金额表示本轮下注到的总额：上限 = 已下注 + 剩余筹码（即全下）
+        const maxBet = myPlayer ? Math.max(1, myPlayer.chips + myPlayer.current_bet) : 1000;
+        // 最小下注 / 最小加注到的金额由服务端按规则计算（最小加注 = 当前下注 + 上一次加注幅度）
+        let minBet = currentTableState.current_bet > 0
+            ? (currentTableState.min_raise_to || currentTableState.current_bet + currentTableState.big_blind)
+            : (currentTableState.min_bet || currentTableState.big_blind);
+        minBet = Math.max(1, Math.min(minBet, maxBet));
+        const step = Math.max(1, Math.floor(currentTableState.big_blind / 2));
+        
+        slider.min = minBet;
+        slider.max = maxBet;
+        slider.step = step;
+        slider.value = minBet;
+        if (!input.value) {
+            input.value = minBet;
+        }
+    }
+
     function showBetInput() {
         document.getElementById('betInputArea').classList.remove('hidden');
+        syncBetSlider();
         document.getElementById('betAmount').focus();
         document.getElementById('betAmount').placeholder = '输入下注金额';
     }
 
     function showRaiseInput() {
         document.getElementById('betInputArea').classList.remove('hidden');
+        syncBetSlider();
         document.getElementById('betAmount').focus();
         document.getElementById('betAmount').placeholder = '输入加注金额';
         // 设置最小加注额
         if (currentTableState) {
-            const myPlayer = currentTableState.players.find(p => p.id === myPlayerId);
-            const minRaise = currentTableState.current_bet + currentTableState.big_blind;
+            const minRaise = currentTableState.min_raise_to || currentTableState.current_bet + currentTableState.big_blind;
             document.getElementById('betAmount').min = minRaise;
             document.getElementById('betAmount').placeholder = `最小加注: $${minRaise}`;
         }
@@ -578,15 +891,31 @@
             
             // 同步玩家ID（特别重要在重连时）
             const synced = syncPlayerIdWithBackend(data.table);
-            
+
             updateTableDisplay();
+
+            // 刷新页面时整局已结束：重新显示结束弹窗，否则页面没有任何可点的操作
+            if (data.table.game_over) {
+                const standings = [...data.table.players].sort((a, b) => b.chips - a.chips)
+                    .map(p => ({ nickname: p.nickname, chips: p.chips, is_bot: p.is_bot }));
+                showGameOverModal({
+                    champion: standings[0] && standings[0].chips > 0 ? standings[0].nickname : null,
+                    standings: standings,
+                    initial_chips: data.table.initial_chips
+                });
+            }
+            
+            // 一局结束后刷新页面：恢复下一轮投票区域（table_joined 附带投票状态）
+            if (currentTableState && currentTableState.next_round_voting) {
+                restoreNextRoundVote(currentTableState);
+            }
             
             if (data.reconnected) {
-                showNotification('🔗 重新连接成功！', 'success');
+                showNotification(I18N.t('重新连接成功！'), 'success');
                 // 重连后立即检查是否轮到我行动
                 setTimeout(() => checkIfMyTurn(), synced ? 600 : 500);
             } else {
-                showNotification('成功加入牌桌！', 'success');
+                showNotification(I18N.t('成功加入牌桌！'), 'success');
                 if (synced) {
                     setTimeout(() => checkIfMyTurn(), 100);
                 } else {
@@ -607,16 +936,17 @@
         
         // 清空我的手牌显示
         document.getElementById('myCards').innerHTML = '';
+        myHoleCards = null; // 新手牌，清空底牌
+        scheduleBoardAnalysis();
         
-        // 清空操作记录
-        clearActionLog();
+        // 清空操作记录clearActionLog();
         addActionLog('系统', 'game_start', 0, `🎮 第${data.table.hand_number}手开始`);
         
         // 同步玩家ID
         const synced = syncPlayerIdWithBackend(data.table);
         
         updateTableDisplay();
-        showNotification('🎮 新手牌开始！等待发牌...', 'info');
+        showNotification(I18N.t('新手牌开始！') + ' ' + I18N.t('等待发牌...'), 'info');
         
         // 隐藏操作按钮，等待手牌
         hideActionButtons();
@@ -628,7 +958,9 @@
     function handleYourCards(data) {
         console.log('收到手牌:', data.hole_cards);
         console.log('手牌详细信息:', JSON.stringify(data.hole_cards, null, 2));
+        myHoleCards = data.hole_cards; // 保存我的底牌用于牌型分析
         displayMyCards(data.hole_cards);
+        scheduleBoardAnalysis();
         showNotification('📋 手牌已发放！', 'success');
     }
 
@@ -644,7 +976,7 @@
         const myPlayer = currentTableState ? currentTableState.players.find(p => p.id === myPlayerId) : null;
         if (!myPlayer || myPlayer.chips <= 0 || myPlayer.status === 'broke') {
             console.log('玩家没有筹码，成为观察者，不显示操作按钮');
-            showNotification('💸 您没有筹码了，只能观察游戏', 'info', 3000);
+            showNotification(I18N.t('您没有筹码了，只能观察游戏'), 'info', 3000);
             hideActionButtons();
             return;
         }
@@ -761,7 +1093,7 @@
         
         // 显示获胜者信息
         if (data.winner) {
-            showNotification(`🎉 ${data.winner.nickname} 获胜！赢得 $${data.final_pot}`, 'success', 5000);
+            showNotification('🎉 ' + data.winner.nickname + ' ' + I18N.t('获胜！赢得 ${0}', data.final_pot), 'success', 5000);
             addActionLog('系统', 'hand_end', data.final_pot, `🎉 ${data.winner.nickname} 获胜，赢得 $${data.final_pot}`);
         }
         
@@ -800,13 +1132,14 @@
         
         // 显示获胜者信息
         if (data.winners && data.winners.length > 0) {
-            const winner = data.winners[0];
-            const pot = currentTableState ? currentTableState.pot : 0;
-            showNotification(`🎉 ${winner.nickname} 获胜！赢得 $${pot}`, 'success', 5000);
-            addActionLog('系统', 'hand_end', pot, `🎉 ${winner.nickname} 获胜，赢得 $${pot}`);
-            
+            // 可能有多名赢家（边池 / 平分底池），金额为各自实际赢得的筹码
+            data.winners.forEach(w => {
+                showNotification('🎉 ' + w.nickname + ' ' + I18N.t('获胜！赢得 ${0}', w.amount), 'success', 5000);
+                addActionLog('系统', 'hand_end', w.amount, `🎉 ${w.nickname} 获胜，赢得 $${w.amount}`);
+            });
+
             // 如果我是获胜者，特别提示筹码增加
-            if (winner.nickname === currentPlayer.nickname) {
+            if (data.winners.some(w => w.nickname === currentPlayer.nickname)) {
                 const myPlayer = currentTableState.players.find(p => p.id === myPlayerId);
                 if (myPlayer) {
                     showNotification(`💰 恭喜！您现在有 $${myPlayer.chips} 筹码`, 'success', 3000);
@@ -850,6 +1183,8 @@
         
         // 清空我的手牌显示
         document.getElementById('myCards').innerHTML = '';
+        myHoleCards = null; // 手牌结束，清空底牌
+        scheduleBoardAnalysis();
     }
 
     function showShowdownDetails(showdownInfo) {
@@ -857,7 +1192,7 @@
         
         // 判断是否为弃牌获胜
         const isFoldWin = showdownInfo.win_reason === 'others_folded';
-        const title = isFoldWin ? '🏆 获胜结果（其他玩家弃牌）' : '🃏 摊牌结果';
+        const title = isFoldWin ? '🏆 ' + I18N.t('获胜结果（其他玩家弃牌）') : '🃏 ' + I18N.t('摊牌结果');
         
         // 创建摊牌详情弹窗
         const modal = document.createElement('div');
@@ -906,7 +1241,7 @@
                                         <span class="text-2xl">${rankEmoji}</span>
                                         <span class="text-lg font-semibold text-white">${playerType} ${player.nickname}</span>
                                         <span class="${resultColor} font-medium">
-                                            ${player.result === 'winner' ? `赢得 $${player.winnings}` : '败北'}
+                                            ${player.result === 'winner' ? I18N.t('赢得 ${0}', player.winnings) : I18N.t('败北')}
                                         </span>
                                     </div>
                                 </div>
@@ -954,7 +1289,7 @@
         setTimeout(() => {
             const hint = document.createElement('div');
             hint.className = 'absolute top-2 right-2 bg-yellow-600 text-white px-2 py-1 rounded text-sm';
-            hint.textContent = '点击确定或背景关闭';
+            hint.textContent = I18N.t('点击确定或背景关闭');
             modal.querySelector('.bg-gray-800').appendChild(hint);
             
             setTimeout(() => hint.remove(), 2000);
@@ -1067,23 +1402,24 @@
         
         if (currentTableState.game_mode === 'ante') {
             const antePercentage = (currentTableState.ante_percentage * 100).toFixed(1);
-            gameModeInfo.innerHTML = `⚖️ 按比例: <span id="blindInfo">${antePercentage}%</span>`;
+            gameModeInfo.innerHTML = `⚖️ ${I18N.t('按比例:')} <span id="blindInfo">${antePercentage}%</span>`;
         } else {
-            gameModeInfo.innerHTML = `🎯 盲注: <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
+            gameModeInfo.innerHTML = `🎯 ${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
         }
         document.getElementById('potAmount').textContent = currentTableState.pot;
         document.getElementById('potDisplay').textContent = currentTableState.pot;
+        document.getElementById('currentBetDisplay').textContent = currentTableState.current_bet || 0;
         document.getElementById('handNumber').textContent = currentTableState.hand_number;
         
         // 显示当前行动玩家提示
         let statusText = '';
-        if (currentTableState.current_player_id) {
+        if (currentTableState.current_player_id && currentTableState.game_stage !== 'finished') {
             const currentPlayer = currentTableState.players.find(p => p.id === currentTableState.current_player_id);
             if (currentPlayer) {
                 if (currentPlayer.id === myPlayerId) {
-                    statusText = ' | 🔔 轮到您行动';
+                    statusText = ' | 🔔 ' + I18N.t('轮到您行动');
                 } else {
-                    statusText = ` | ⏳ 等待 ${currentPlayer.nickname} 行动`;
+                    statusText = ' | ⏳ ' + I18N.t('等待 {0} 行动', currentPlayer.nickname);
                 }
             }
         }
@@ -1094,6 +1430,9 @@
         
         // 更新玩家信息
         displayPlayers(currentTableState.players);
+        
+        // 牌型分析（公共牌变化时更新）
+        scheduleBoardAnalysis();
         
         // 检查是否可以开始游戏
         if (currentTableState.can_start) {
@@ -1171,33 +1510,32 @@
             
             playerDiv.className = `${bgClass} ${borderClass} ${extraClass} rounded-lg p-3 transition-all duration-300`;
             
+            // 计算该玩家还需跟注的金额（仅对仍在局中的玩家有意义）
+            const needCall = (player.status === 'playing' && currentTableState.game_stage !== 'waiting')
+                ? Math.max(0, (currentTableState.current_bet || 0) - (player.current_bet || 0))
+                : 0;
+            
             playerDiv.innerHTML = `
-                <div class="flex justify-between items-center">
-                    <div>
-                        <div class="font-semibold ${isMe ? 'text-yellow-400' : 'text-white'}">
-                            ${player.is_bot ? '🤖 ' : '👤 '}${player.nickname} ${isMe ? '(你)' : ''}
-                            ${player.is_dealer ? ' <span class="bg-red-500 text-white px-2 py-1 rounded-full text-xs font-bold">🏛️ DEALER</span>' : ''}
-                            ${isCurrentPlayer && currentTableState.game_stage !== 'waiting' ? 
-                                player.is_bot ? ' <span class="bg-orange-500 text-white px-2 py-1 rounded-full text-xs font-bold animate-bounce">🤖 机器人行动中</span>' 
-                                : ' <span class="bg-green-500 text-white px-2 py-1 rounded-full text-xs font-bold animate-bounce">🎯 你的回合</span>' 
-                                : ''}
-                        </div>
-                        <div class="text-sm ${statusClass}">
-                            ${getPlayerStatusDisplay(player)}${player.is_bot ? ' • <span class="text-cyan-400">机器人</span>' : ''}
-                            ${player.is_dealer ? '<span class="text-red-300 font-bold bg-red-800/30 px-2 py-1 rounded"> • 庄家</span>' : ''}
-                            ${player.is_small_blind ? '<span class="text-blue-300 bg-blue-800/30 px-1 py-0.5 rounded"> • 小盲</span>' : ''}
-                            ${player.is_big_blind ? '<span class="text-orange-300 bg-orange-800/30 px-1 py-0.5 rounded"> • 大盲</span>' : ''}
-                            ${isCurrentPlayer && currentTableState.game_stage !== 'waiting' ? 
-                                player.is_bot ? '<span class="text-orange-200 font-bold bg-orange-600/50 px-2 py-1 rounded animate-pulse"> • 🤖 正在思考</span>'
-                                : '<span class="text-green-200 font-bold bg-green-600/50 px-2 py-1 rounded animate-pulse"> • ⚡ 轮到你了</span>'
-                                : ''}
-                        </div>
+                <div class="flex justify-between items-center mb-1.5">
+                    <div class="font-bold ${isMe ? 'text-yellow-400' : 'text-white'} truncate">
+                        ${player.is_bot ? '🤖 ' : '👤 '}${player.nickname} ${isMe ? I18N.t('(你)') : ''}
                     </div>
-                    <div class="text-right">
-                        <div class="text-white font-semibold">$${player.chips}</div>
-                        ${player.current_bet > 0 ? `<div class="text-yellow-400 text-sm">下注: $${player.current_bet}</div>` : ''}
-                    </div>
+                    ${isCurrentPlayer && currentTableState.game_stage !== 'waiting' ? 
+                        `<span class="bg-green-500 text-white px-2 py-0.5 rounded-full text-xs font-bold animate-bounce whitespace-nowrap">🎯 ${player.is_bot ? I18N.t('行动中') : I18N.t('你的回合')}</span>` 
+                        : ''}
                 </div>
+                <div class="flex flex-wrap gap-1 mb-2">
+                    ${player.is_dealer ? `<span class="bg-red-600 text-white px-2 py-0.5 rounded text-[11px] font-bold" title="${I18N.t('庄家')}">🏛️ ${I18N.t('庄家')}</span>` : ''}
+                    ${player.is_small_blind ? `<span class="bg-blue-600 text-white px-2 py-0.5 rounded text-[11px] font-bold" title="${I18N.t('小盲')}">SB ${I18N.t('小盲')}</span>` : ''}
+                    ${player.is_big_blind ? `<span class="bg-orange-600 text-white px-2 py-0.5 rounded text-[11px] font-bold" title="${I18N.t('大盲')}">BB ${I18N.t('大盲')}</span>` : ''}
+                    ${getPlayerStatusDisplay(player)}
+                </div>
+                <div class="flex justify-between text-xs sm:text-sm border-t border-white/10 pt-1.5">
+                    <span class="text-gray-300">${I18N.t('筹码')} <span class="text-white font-bold">$${player.chips}</span></span>
+                    <span class="text-gray-300">${I18N.t('下注')} <span class="text-yellow-400 font-bold">$${player.current_bet || 0}</span></span>
+                    <span class="text-gray-300">${I18N.t('投入')} <span class="text-purple-300 font-bold">$${player.total_bet || 0}</span></span>
+                </div>
+                ${needCall > 0 ? `<div class="text-right text-xs text-cyan-300 mt-0.5">${I18N.t('还需跟注 ${0}', needCall)}</div>` : ''}
             `;
             
             container.appendChild(playerDiv);
@@ -1256,7 +1594,7 @@
                 statusText = player.status;
         }
         
-        return `<span class="${statusClass} text-white px-2 py-1 rounded text-xs">${statusText}</span>`;
+        return `<span class="${statusClass} text-white px-2 py-1 rounded text-xs">${I18N.t(statusText)}</span>`;
     }
 
     function syncPlayerIdWithBackend(tableState) {
@@ -1316,7 +1654,8 @@
         console.log('我的玩家ID:', myPlayerId);
         console.log('我的昵称:', currentPlayer ? currentPlayer.nickname : '无昵称');
         
-        if (currentTableState && currentTableState.game_stage !== 'waiting') {
+        // 游戏结束（等待下一轮投票）时不显示操作按钮
+        if (currentTableState && currentTableState.game_stage !== 'waiting' && currentTableState.game_stage !== 'finished') {
             // 强制通过昵称找到正确的玩家（确保使用最新的ID）
             let myPlayer = null;
             if (currentPlayer && currentPlayer.nickname) {
@@ -1483,9 +1822,97 @@
         // 禁用按钮防止重复点击
         const btn = document.getElementById('voteNextRoundBtn');
         btn.disabled = true;
-        btn.textContent = '已投票';
-        btn.classList.remove('bg-yellow-600', 'hover:bg-yellow-700');
+        btn.textContent = I18N.t('已投票');
+        btn.classList.remove('bg-green-500', 'hover:bg-green-400', 'active:bg-green-600');
         btn.classList.add('bg-gray-600');
+    }
+
+    // 重连/刷新后恢复下一轮投票区域（服务端在 table_joined 中附带投票状态）
+    function restoreNextRoundVote(state) {
+        console.log('🔁 恢复下一轮投票区域:', state);
+        hideActionButtons();
+        
+        const voteArea = document.getElementById('nextRoundVote');
+        voteArea.classList.remove('hidden');
+        
+        // 恢复投票按钮状态（是否已投过票）
+        const btn = document.getElementById('voteNextRoundBtn');
+        btn.classList.remove('bg-gray-600');
+        if (state.next_round_i_voted) {
+            btn.disabled = true;
+            btn.textContent = I18N.t('已投票');
+            btn.classList.remove('bg-green-500', 'hover:bg-green-400', 'active:bg-green-600');
+            btn.classList.add('bg-gray-600');
+        } else {
+            btn.disabled = false;
+            btn.textContent = I18N.t('开始下一轮');
+            btn.classList.add('bg-green-500', 'hover:bg-green-400');
+        }
+        
+        // 恢复投票进度
+        const voteStatus = document.getElementById('voteStatus');
+        if (state.next_round_required > 0) {
+            voteStatus.textContent = I18N.t('投票进度: {0}/{1}', state.next_round_votes || 0, state.next_round_required);
+        } else {
+            voteStatus.textContent = I18N.t('等待玩家投票...');
+        }
+    }
+
+    function handleGameOver(data) {
+        // 稍等片刻再弹出，让玩家先看到最后一手的摊牌结果
+        setTimeout(() => showGameOverModal(data), 1500);
+    }
+
+    function showGameOverModal(data) {
+        document.getElementById('gameOverModal')?.remove();
+        const medals = ['🥇', '🥈', '🥉'];
+        const rows = (data.standings || []).map((p, i) => `
+            <div class="flex justify-between items-center bg-gray-700 rounded-lg px-4 py-2 ${i === 0 ? 'border border-yellow-500' : ''}">
+                <span class="text-white">${medals[i] || (i + 1) + '.'} ${p.is_bot ? '🤖' : '👤'} ${p.nickname}</span>
+                <span class="${p.chips > 0 ? 'text-yellow-400 font-bold' : 'text-gray-400'}">$${p.chips}</span>
+            </div>`).join('');
+        const modal = document.createElement('div');
+        modal.id = 'gameOverModal';
+        modal.className = 'fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[60]';
+        modal.innerHTML = `
+            <div class="bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4">
+                <h3 class="text-2xl font-bold text-white text-center mb-2">🏁 ${I18N.t('游戏结束')}</h3>
+                <p class="text-gray-300 text-center mb-4">${data.champion
+                    ? I18N.t('{0} 赢得了全部筹码', data.champion)
+                    : I18N.t('游戏结束')}</p>
+                <div class="space-y-2 mb-6">${rows}</div>
+                <div class="flex gap-3">
+                    <button id="restartGameBtn" class="flex-1 bg-green-600 hover:bg-green-500 text-white font-bold py-2.5 rounded-lg">
+                        🔄 ${I18N.t('重新开始')}
+                    </button>
+                    <button id="gameOverLobbyBtn" class="flex-1 bg-gray-600 hover:bg-gray-500 text-white py-2.5 rounded-lg">
+                        🏠 ${I18N.t('返回大厅')}
+                    </button>
+                </div>
+                <p class="text-xs text-gray-500 text-center mt-3">${I18N.t('重新开始后所有玩家筹码重置为 ${0}', data.initial_chips)}</p>
+            </div>`;
+        document.body.appendChild(modal);
+        document.getElementById('restartGameBtn').addEventListener('click', function () {
+            this.disabled = true;
+            socket.emit('restart_game', { table_id: tableId });
+        });
+        document.getElementById('gameOverLobbyBtn').addEventListener('click', () => {
+            socket.emit('leave_table');
+            location.href = '/lobby';
+        });
+    }
+
+    function handleGameRestarted(data) {
+        document.getElementById('gameOverModal')?.remove();
+        // 关掉上一局残留的摊牌弹窗
+        document.querySelectorAll('.fixed.inset-0').forEach(el => {
+            if (el.id !== 'gameOverModal' && el.querySelector('h3')) el.remove();
+        });
+        if (data.table) {
+            currentTableState = data.table;
+            updateTableDisplay();
+        }
+        showNotification('🔄 ' + I18N.t('重新开始！所有玩家筹码重置为 ${0}', data.initial_chips), 'success', 3000);
     }
 
     function handleShowNextRoundVote(data) {
@@ -1501,12 +1928,12 @@
         // 重置投票按钮
         const btn = document.getElementById('voteNextRoundBtn');
         btn.disabled = false;
-        btn.textContent = '开始下一轮';
+        btn.textContent = I18N.t('开始下一轮');
         btn.classList.remove('bg-gray-600');
-        btn.classList.add('bg-yellow-600', 'hover:bg-yellow-700');
+        btn.classList.add('bg-green-500', 'hover:bg-green-400');
         
         // 更新状态
-        document.getElementById('voteStatus').textContent = data.message || '等待玩家投票...';
+        document.getElementById('voteStatus').textContent = data.message || I18N.t('等待玩家投票...');
     }
 
     function handleNextRoundVoteUpdate(data) {
@@ -1515,8 +1942,8 @@
         const voteStatus = document.getElementById('voteStatus');
         const votedPlayers = document.getElementById('votedPlayers');
         
-        voteStatus.textContent = `投票进度: ${data.votes}/${data.required}`;
-        votedPlayers.textContent = `已投票: ${data.players_voted.join(', ')}`;
+        voteStatus.textContent = I18N.t('投票进度: {0}/{1}', data.votes, data.required);
+        votedPlayers.textContent = I18N.t('已投票: {0}', data.players_voted.join(', '));
     }
 
     function handleNewHandStarted(data) {

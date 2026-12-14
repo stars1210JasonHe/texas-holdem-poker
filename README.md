@@ -9,6 +9,12 @@ A full-featured, experience-rich online multiplayer Texas Hold'em poker game wit
 ![GitHub license](https://img.shields.io/github/license/stars1210JasonHe/texas-holdem-poker)
 ![Python version](https://img.shields.io/badge/python-3.8%2B-blue)
 
+> 🔱 本版本合并了 Fujun（[JFRedist/texas-holdem-poker](https://github.com/JFRedist/texas-holdem-poker)，MIT）的改进：按真实规则结算（主池 / 边池、平分底池、退还无人跟注的筹码、输光转观战）、盲注与庄家轮换（含单挑）、最小加注与不足额全下、按真实胜率决策的机器人、牌型分析面板、中英文界面、房间解散、断线重连、局域网访问。完整列表见 [CHANGELOG](CHANGELOG.md)。
+>
+> 🔱 This version merges improvements by Fujun ([JFRedist/texas-holdem-poker](https://github.com/JFRedist/texas-holdem-poker), MIT): real settlement rules (main/side pots, split pots, uncalled-bet refund, busted players sit out), blind and button rotation (heads-up included), min-raise and short all-ins, equity-based bots, a hand-analysis panel, a Chinese/English UI, room dissolve, reconnect and LAN access. Full list: [CHANGELOG](CHANGELOG.md).
+
+**环境变量 / Environment** — `POKER_HOST` (默认 default `0.0.0.0`) · `POKER_PORT` (`8888`) · `POKER_DEBUG` (`false`; 只在本机开发时设为 `1` / set `1` only for local development) · `POKER_ASYNC_MODE` (`eventlet`; `threading` 用于无法安装 eventlet 的环境 / where eventlet cannot be installed) · `SECRET_KEY` (不设则每次启动随机生成 / random per run if unset)
+
 [中文](#中文版) | [English](#english-version)
 
 ---
