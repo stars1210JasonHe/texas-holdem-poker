@@ -45,7 +45,8 @@ def setup(tag):
 
 
 def total(t):
-    return sum(p.chips for p in t.players) + t.pot
+    # the pot is only live while a hand is being played: after settlement t.pot keeps its last value for display
+    return sum(p.chips for p in t.players) + (t.pot if t.hand_in_progress() else 0)
 
 
 def probe(name, event, prepare):
