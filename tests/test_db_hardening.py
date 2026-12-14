@@ -198,3 +198,27 @@ def test_app_writes_only_through_the_db_layer():
     assert WRITE_SQL.search("cursor.execute('PRAGMA optimize')")
     hits = [m.group(0) for m in WRITE_SQL.finditer(src)]
     assert hits == [], hits
+
+
+def test_one_failing_file_does_not_stop_the_other_backups(tmp_path, monkeypatch):
+    import db_config
+    good, bad = tmp_path / 'good.db', tmp_path / 'bad.db'
+    for p in (bad, good):
+        c = sqlite3.connect(p)
+        c.execute('CREATE TABLE t (x)')
+        c.commit()
+        c.close()
+    dest = tmp_path / 'bk'
+    dest.mkdir()
+    (dest / 'old-20261201-000000.db.part').write_bytes(b'left by a crash')
+    monkeypatch.setattr(db_config, 'known_files', lambda: [str(bad), str(good)])
+    real = db_config.connect
+
+    def connect(path, *a, **k):
+        if os.path.basename(path) == 'bad.db':
+            raise sqlite3.OperationalError('disk I/O error')
+        return real(path, *a, **k)
+    monkeypatch.setattr(db_config, 'connect', connect)
+    made = db_config.backup_all(str(dest), keep=2, now=datetime(2026, 12, 14, 3, 0, 0))
+    assert [os.path.basename(m) for m in made] == ['good-20261214-030000.db'], made
+    assert not list(dest.glob('*.part')), list(dest.glob('*'))

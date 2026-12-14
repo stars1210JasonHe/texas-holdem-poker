@@ -89,6 +89,12 @@ def backup_all(dest_dir: str = None, keep: int = None, now: datetime = None) -> 
     keep = keep or BACKUP_KEEP
     stamp = (now or datetime.now()).strftime('%Y%m%d-%H%M%S')
     os.makedirs(dest_dir, exist_ok=True)
+    for f in os.listdir(dest_dir):              # copies a crash left half-written
+        if f.endswith('.db.part'):
+            try:
+                os.remove(os.path.join(dest_dir, f))
+            except OSError:
+                pass
     made = []
     for src_path in known_files():
         if not os.path.exists(src_path):
@@ -96,13 +102,24 @@ def backup_all(dest_dir: str = None, keep: int = None, now: datetime = None) -> 
         stem = os.path.splitext(os.path.basename(src_path))[0]
         final = os.path.join(dest_dir, f'{stem}-{stamp}.db')
         tmp = final + '.part'
-        src, dst = connect(src_path), sqlite3.connect(tmp)
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-            src.close()
-        os.replace(tmp, final)
+        try:                                    # one file failing does not stop the others
+            src = connect(src_path)
+            try:
+                dst = sqlite3.connect(tmp)
+                try:
+                    src.backup(dst)
+                finally:
+                    dst.close()
+            finally:
+                src.close()
+            os.replace(tmp, final)
+        except Exception as e:
+            print(f"❌ 备份失败 {src_path}: {e}")
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            continue
         made.append(final)
         old = sorted(f for f in os.listdir(dest_dir)
                      if f.startswith(stem + '-') and f.endswith('.db') and f[len(stem) + 1:-3].replace('-', '').isdigit())
