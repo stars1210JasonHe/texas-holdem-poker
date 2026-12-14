@@ -1,0 +1,50 @@
+{
+ "args": {
+  "out": "docs/bots_expert/pilot_50bb.json",
+  "variants": "nlhe",
+  "pairs": "expert:advanced",
+  "deals": 500,
+  "chunks": 20,
+  "seed": 2,
+  "workers": 5,
+  "stack_bb": 50.0
+ },
+ "results": [
+  {
+   "variant": "nlhe",
+   "a": "expert",
+   "b": "advanced",
+   "deals": 500,
+   "hands": 1000,
+   "bb_per_100": -5.1099999999999985,
+   "se": 9.568738019957971,
+   "ci95": [
+    -23.86472651911762,
+    13.644726519117622
+   ],
+   "sd_per_deal_bb": 4.279269734302552,
+   "unfinished_hands": 0,
+   "chip_errors": 0,
+   "profile": "default",
+   "cpu_seconds": 191.4393080000591,
+   "allin_adjusted": {
+    "bb_per_100": -1.2009090909090907,
+    "se": 10.113576372915574,
+    "ci95": [
+     -21.023518781823615,
+     18.621700600005436
+    ],
+    "sd_per_deal_bb": 4.522928853094998,
+    "hands_adjusted": 13
+   },
+   "expert_decisions": {
+    "a": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 0,
+     "advanced": 2707
+    }
+   }
+  }
+ ]
+}

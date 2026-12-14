@@ -36,7 +36,7 @@ swapped and the same board; both stacks reset to `--stack-bb` big blinds every h
 N = ceil((140 x sd / 30)^2) deals per pair, rounded up to a multiple of 20 (the chunk count), with sd = the pilot's
 sd per deal and Δ = 30 bb/100 (the smallest edge worth shipping, fixed in BOTS_PLAN v0.2 §6.7 before any run).
 
-Pilot result: **sd = PILOT_SD bb per deal -> N = PILOT_N deals** (filled in from the pilot, committed before arm A).
+Pilot result (`pilot_50bb.txt`, `pilot_50bb.json`): **sd = 4.28 bb per deal -> (140 x 4.28 / 30)^2 = 398.8 -> N = 400 deals** per pair (filled in from the pilot, committed before arm A). The pilot also read: expert:advanced -5.1 [-23.9, +13.6] bb/100; decision counters pushfold_sb 0, pushfold_bb 0, preflop_table 0, advanced 2707 (EXPERT played ADVANCED at every decision, as stated above); all-in adjusted -1.2 [-21.0, +18.6] with sd 4.5, larger than the raw 4.3. At N = 400 the expected 95% half-width is about 21 bb/100.
 
 ## A. Required arm: 50 bb reset (the app's default room depth)
 
