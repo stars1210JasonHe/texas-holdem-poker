@@ -192,6 +192,51 @@
             || { name: 'nlhe', hole_cards: 2, min_rank: 2, forced_bets: 'blinds' };
     }
 
+    // ========== 客户端状态契约（poker_engine/state_contract.py, schema 1）==========
+    // Street, board, my down cards, who is to act and the legal actions are read from table.state; the older
+    // top-level keys are only a fallback for a server that does not send it.
+    function contractState(ts) {
+        ts = ts || currentTableState;
+        return (ts && ts.state && ts.state.schema_version === 1) ? ts.state : null;
+    }
+    function stageOf(ts) {
+        ts = ts || currentTableState;
+        const st = contractState(ts);
+        return st ? st.street.name : (ts ? ts.game_stage : undefined);
+    }
+    function boardOf(ts) {
+        ts = ts || currentTableState;
+        const st = contractState(ts);
+        return st ? st.board : ((ts && ts.community_cards) || []);
+    }
+    function toActOf(ts) {
+        ts = ts || currentTableState;
+        const st = contractState(ts);
+        return st ? st.to_act : (ts ? ts.current_player_id : null);
+    }
+    // the legal actions when playerId is to act (null: not their turn, or no contract state)
+    function legalActionsFor(playerId) {
+        const st = contractState();
+        return (st && playerId && st.to_act === playerId) ? st.legal_actions : null;
+    }
+    // the bet/raise entry {min, max} (totals this street) when playerId is to act
+    function sizingFor(playerId) {
+        const la = legalActionsFor(playerId);
+        return la ? (la.find(a => a.type === 'raise' || a.type === 'bet') || null) : null;
+    }
+    // canCheck / callAmount from the legal actions (null when not available)
+    function checkOrCall(legal) {
+        if (!legal) return null;
+        const call = legal.find(a => a.type === 'call');
+        return { canCheck: legal.some(a => a.type === 'check'), callAmount: call ? call.amount : 0 };
+    }
+    // my own face-down cards as the contract state carries them (null if absent)
+    function myDownCards(ts) {
+        const st = contractState(ts);
+        const seat = st ? st.seats.find(s => s.player_id === myPlayerId) : null;
+        return seat && Array.isArray(seat.down_cards) ? seat.down_cards : null;
+    }
+
     // ========== 手牌评估器（与 poker_engine/hand_evaluator.py 逻辑一致）==========
     const HAND_NAMES = ['', '高牌', '一对', '两对', '三条', '顺子', '同花', '葫芦', '四条', '同花顺', '皇家同花顺'];
 
@@ -249,8 +294,8 @@
             return;
         }
 
-        const board = currentTableState.community_cards || [];
-        const stage = currentTableState.game_stage || '';
+        const board = boardOf();
+        const stage = stageOf() || '';
         if (board.length < 3 || ['waiting', 'pre_flop', 'finished'].includes(stage)) {
             if (boardBestEl) boardBestEl.innerHTML = board.length < 3
                 ? '<span class="text-gray-500">🃏 ' + I18N.t('翻牌后显示牌型分析') + '</span>' : '';
@@ -641,7 +686,10 @@
     // 底池限注房间里轮到我时，服务端给出的「最多下注/加注到」总额；其他玩法或不是我的回合返回 null
     function potLimitMaxFor(myPlayer) {
         if (!currentTableState || tableVariant().betting !== 'pot_limit') return null;
-        if (!myPlayer || currentTableState.current_player_id !== myPlayer.id) return null;
+        if (!myPlayer || toActOf() !== myPlayer.id) return null;
+        const sizing = sizingFor(myPlayer.id);
+        if (sizing) return sizing.max;
+        // no bet/raise is open to me (e.g. only an all-in call): the older field, as before
         const v = currentTableState.max_raise_to;
         return (typeof v === 'number') ? v : null;
     }
@@ -659,9 +707,17 @@
         const potLimitMax = potLimitMaxFor(myPlayer);
         if (potLimitMax !== null) maxBet = Math.max(1, Math.min(maxBet, potLimitMax));
         // 最小下注 / 最小加注到的金额由服务端按规则计算（最小加注 = 当前下注 + 上一次加注幅度）
-        let minBet = currentTableState.current_bet > 0
-            ? (currentTableState.min_raise_to || currentTableState.current_bet + currentTableState.big_blind)
-            : (currentTableState.min_bet || currentTableState.big_blind);
+        let minBet;
+        const sizing = myPlayer ? sizingFor(myPlayer.id) : null;
+        if (sizing) {
+            // contract legal actions: the bet/raise bounds as the engine enforces them (pot limit included)
+            maxBet = Math.max(1, sizing.max);
+            minBet = sizing.min;
+        } else {
+            minBet = currentTableState.current_bet > 0
+                ? (currentTableState.min_raise_to || currentTableState.current_bet + currentTableState.big_blind)
+                : (currentTableState.min_bet || currentTableState.big_blind);
+        }
         minBet = Math.max(1, Math.min(minBet, maxBet));
         const step = Math.max(1, Math.floor(currentTableState.big_blind / 2));
         
@@ -781,6 +837,14 @@
             // 同步玩家ID（特别重要在重连时）
             const synced = syncPlayerIdWithBackend(data.table);
 
+            // my own face-down cards arrive in my view of the contract state (rejoin / refresh mid-hand);
+            // your_cards follows with the same cards, as before
+            const own = myDownCards(data.table);
+            if (own && stageOf(data.table) !== 'waiting' && own.length === tableVariant().hole_cards) {
+                myHoleCards = own;
+                displayMyCards(own);
+            }
+
             updateTableDisplay();
 
             // 刷新页面时整局已结束：重新显示结束弹窗，否则页面没有任何可点的操作
@@ -850,10 +914,12 @@
     }
 
     function handleYourCards(data) {
-        console.log('收到手牌:', data.hole_cards);
-        console.log('手牌详细信息:', JSON.stringify(data.hole_cards, null, 2));
-        myHoleCards = data.hole_cards; // 保存我的底牌用于牌型分析
-        displayMyCards(data.hole_cards);
+        // contract field down_cards; hole_cards is the older key
+        const cards = Array.isArray(data.down_cards) ? data.down_cards : data.hole_cards;
+        console.log('收到手牌:', cards);
+        console.log('手牌详细信息:', JSON.stringify(cards, null, 2));
+        myHoleCards = cards; // 保存我的底牌用于牌型分析
+        displayMyCards(cards);
         scheduleBoardAnalysis();
         showNotification('📋 手牌已发放！', 'success');
     }
@@ -864,6 +930,12 @@
         if (currentTableState && data.max_raise_to !== undefined) {
             currentTableState.max_raise_to = data.max_raise_to;
             currentTableState.current_player_id = myPlayerId;
+        }
+        // contract: the notice carries my legal actions; the table state may be a step behind
+        const st = contractState();
+        if (st && Array.isArray(data.legal_actions)) {
+            st.to_act = myPlayerId;
+            st.legal_actions = data.legal_actions;
         }
         
         // 🎵 音乐集成：轮到我行动时播放紧张音乐
@@ -880,9 +952,11 @@
             return;
         }
         
-        const canCheck = data.current_bet === 0 || data.current_bet <= (data.your_bet || 0);
-        const callAmount = Math.max(0, data.current_bet - (data.your_bet || 0));
-        
+        const fromLegal = checkOrCall(Array.isArray(data.legal_actions) ? data.legal_actions : null);
+        const canCheck = fromLegal ? fromLegal.canCheck
+            : (data.current_bet === 0 || data.current_bet <= (data.your_bet || 0));
+        const callAmount = fromLegal ? fromLegal.callAmount : Math.max(0, data.current_bet - (data.your_bet || 0));
+
         showActionButtons(canCheck, callAmount);
         showNotification('轮到您行动了', 'info', 2000);
         addActionLog('系统', 'your_turn', 0, '轮到您行动');
@@ -1331,8 +1405,8 @@
         
         // 显示当前行动玩家提示
         let statusText = '';
-        if (currentTableState.current_player_id && currentTableState.game_stage !== 'finished') {
-            const currentPlayer = currentTableState.players.find(p => p.id === currentTableState.current_player_id);
+        if (toActOf() && stageOf() !== 'finished') {
+            const currentPlayer = currentTableState.players.find(p => p.id === toActOf());
             if (currentPlayer) {
                 if (currentPlayer.id === myPlayerId) {
                     statusText = ' | 🔔 ' + I18N.t('轮到您行动');
@@ -1344,7 +1418,7 @@
         document.getElementById('tableTitle').textContent = currentTableState.title + statusText;
 
         // 更新公共牌
-        displayCommunityCards(currentTableState.community_cards);
+        displayCommunityCards(boardOf());
         
         // 更新玩家信息
         displayPlayers(currentTableState.players);
@@ -1395,7 +1469,7 @@
             const statusClass = player.status === 'playing' ? 'text-green-400' : 'text-gray-400';
             
             // 检查是否是当前行动的玩家
-            const isCurrentPlayer = currentTableState && currentTableState.current_player_id === player.id;
+            const isCurrentPlayer = currentTableState && toActOf() === player.id;
             
             // 基础样式
             let bgClass = 'bg-gray-600';
@@ -1403,7 +1477,7 @@
             let extraClass = '';
             
             // 高亮当前行动的玩家 - 更强的视觉效果
-            if (isCurrentPlayer && currentTableState.game_stage !== 'waiting') {
+            if (isCurrentPlayer && stageOf() !== 'waiting') {
                 if (player.is_bot) {
                     // 机器人轮次 - 橙色突出显示
                     bgClass = 'bg-orange-600';
@@ -1419,7 +1493,7 @@
             
             // dealer玩家特殊背景 - 更明显的标识
             if (player.is_dealer) {
-                if (!isCurrentPlayer || currentTableState.game_stage === 'waiting') {
+                if (!isCurrentPlayer || stageOf() === 'waiting') {
                     bgClass = 'bg-red-700';
                     borderClass = 'border-3 border-red-300 shadow-lg shadow-red-400/50';
                     extraClass = 'transform scale-102';
@@ -1429,7 +1503,7 @@
             playerDiv.className = `${bgClass} ${borderClass} ${extraClass} rounded-lg p-3 transition-all duration-300`;
             
             // 计算该玩家还需跟注的金额（仅对仍在局中的玩家有意义）
-            const needCall = (player.status === 'playing' && currentTableState.game_stage !== 'waiting')
+            const needCall = (player.status === 'playing' && stageOf() !== 'waiting')
                 ? Math.max(0, (currentTableState.current_bet || 0) - (player.current_bet || 0))
                 : 0;
             
@@ -1438,7 +1512,7 @@
                     <div class="font-bold ${isMe ? 'text-yellow-400' : 'text-white'} truncate">
                         ${player.is_bot ? '🤖 ' : '👤 '}${esc(player.nickname)} ${isMe ? I18N.t('(你)') : ''}
                     </div>
-                    ${isCurrentPlayer && currentTableState.game_stage !== 'waiting' ? 
+                    ${isCurrentPlayer && stageOf() !== 'waiting' ? 
                         `<span class="bg-green-500 text-white px-2 py-0.5 rounded-full text-xs font-bold animate-bounce whitespace-nowrap">🎯 ${player.is_bot ? I18N.t('行动中') : I18N.t('你的回合')}</span>` 
                         : ''}
                 </div>
@@ -1568,12 +1642,12 @@
     function checkIfMyTurn() {
         // 根据游戏状态判断是否显示操作按钮
         console.log('=== 检查我的轮次 ===');
-        console.log('当前游戏状态:', currentTableState ? currentTableState.game_stage : '无状态');
+        console.log('当前游戏状态:', currentTableState ? stageOf() : '无状态');
         console.log('我的玩家ID:', myPlayerId);
         console.log('我的昵称:', currentPlayer ? currentPlayer.nickname : '无昵称');
         
         // 游戏结束（等待下一轮投票）时不显示操作按钮
-        if (currentTableState && currentTableState.game_stage !== 'waiting' && currentTableState.game_stage !== 'finished') {
+        if (currentTableState && stageOf() !== 'waiting' && stageOf() !== 'finished') {
             // 强制通过昵称找到正确的玩家（确保使用最新的ID）
             let myPlayer = null;
             if (currentPlayer && currentPlayer.nickname) {
@@ -1599,7 +1673,7 @@
             }
             
             console.log('找到我的玩家信息:', myPlayer);
-            console.log('当前应该行动的玩家ID:', currentTableState.current_player_id);
+            console.log('当前应该行动的玩家ID:', toActOf());
             console.log('我的最新玩家ID:', myPlayerId);
             console.log('所有玩家ID映射:', currentTableState.players.map(p => ({ id: p.id, name: p.nickname })));
             
@@ -1607,21 +1681,25 @@
             console.log('🔍 详细检查轮次条件:', {
                 myPlayer: myPlayer,
                 myPlayerStatus: myPlayer ? myPlayer.status : 'null',
-                currentPlayerId: currentTableState.current_player_id,
+                currentPlayerId: toActOf(),
                 myPlayerId: myPlayer ? myPlayer.id : 'null',
                 statusMatch: myPlayer ? myPlayer.status === 'playing' : false,
-                idMatch: myPlayer ? currentTableState.current_player_id === myPlayer.id : false
+                idMatch: myPlayer ? toActOf() === myPlayer.id : false
             });
             
-            if (myPlayer && myPlayer.status === 'playing' && currentTableState.current_player_id === myPlayer.id) {
-                const canCheck = currentTableState.current_bet === (myPlayer.current_bet || 0);
-                const callAmount = currentTableState.current_bet - (myPlayer.current_bet || 0);
+            if (myPlayer && myPlayer.status === 'playing' && toActOf() === myPlayer.id) {
+                // contract legal actions; the older arithmetic only when the server sends none
+                const fromLegal = checkOrCall(legalActionsFor(myPlayer.id));
+                const canCheck = fromLegal ? fromLegal.canCheck
+                    : currentTableState.current_bet === (myPlayer.current_bet || 0);
+                const callAmount = fromLegal ? fromLegal.callAmount
+                    : currentTableState.current_bet - (myPlayer.current_bet || 0);
                 console.log('🎮 轮到我行动:', { canCheck, callAmount, currentBet: currentTableState.current_bet, myBet: myPlayer.current_bet });
                 showActionButtons(canCheck, callAmount);
             } else {
                 console.log('❌ 不是我的轮次:', { 
-                    isMyTurn: currentTableState.current_player_id === (myPlayer ? myPlayer.id : myPlayerId),
-                    currentPlayerId: currentTableState.current_player_id,
+                    isMyTurn: toActOf() === (myPlayer ? myPlayer.id : myPlayerId),
+                    currentPlayerId: toActOf(),
                     myPlayerId: myPlayer ? myPlayer.id : myPlayerId,
                     myStatus: myPlayer ? myPlayer.status : '找不到玩家'
                 });
@@ -2171,8 +2249,8 @@
         
         const stateHTML = `
             <div class="space-y-1">
-                <div><strong>游戏阶段:</strong> <span class="text-yellow-400">${currentTableState.game_stage || 'unknown'}</span></div>
-                <div><strong>当前玩家:</strong> <span class="text-green-400">${currentTableState.current_player_id || 'none'}</span></div>
+                <div><strong>游戏阶段:</strong> <span class="text-yellow-400">${stageOf() || 'unknown'}</span></div>
+                <div><strong>当前玩家:</strong> <span class="text-green-400">${toActOf() || 'none'}</span></div>
                 <div><strong>我的ID:</strong> <span class="text-blue-400">${myPlayerId || 'none'}</span></div>
                 <div><strong>我的昵称:</strong> <span class="text-blue-400">${currentPlayer ? esc(currentPlayer.nickname) : 'none'}</span></div>
                 <div><strong>找到我的玩家:</strong> <span class="text-${myPlayer ? 'green' : 'red'}-400">${myPlayer ? '✅' : '❌'}</span></div>
@@ -2183,8 +2261,8 @@
                 ` : ''}
                 <div><strong>当前下注:</strong> <span class="text-orange-400">$${currentTableState.current_bet || 0}</span></div>
                 <div><strong>底池:</strong> <span class="text-green-400">$${currentTableState.pot || 0}</span></div>
-                <div><strong>轮到我行动:</strong> <span class="text-${myPlayer && currentTableState.current_player_id === myPlayer.id ? 'green' : 'red'}-400">
-                    ${myPlayer && currentTableState.current_player_id === myPlayer.id ? '✅ 是' : '❌ 否'}
+                <div><strong>轮到我行动:</strong> <span class="text-${myPlayer && toActOf() === myPlayer.id ? 'green' : 'red'}-400">
+                    ${myPlayer && toActOf() === myPlayer.id ? '✅ 是' : '❌ 否'}
                 </span></div>
                 <div><strong>可以开始游戏:</strong> <span class="text-${currentTableState.can_start ? 'green' : 'red'}-400">
                     ${currentTableState.can_start ? '✅ 是' : '❌ 否'}
