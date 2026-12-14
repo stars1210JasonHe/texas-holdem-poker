@@ -1,0 +1,99 @@
+"""A disconnect mid-hand must not change a folded or all-in player's standing (review finding #6, 2026-12-14).
+
+3-handed table (human + 2 bots). On the human's turn the human's state is set to FOLDED, or to ALL_IN (chips moved
+into the bet and the pot), directly in the engine: a real action lets the bots answer and finish the hand at once.
+The client then disconnects and a new client reconnects with the same nickname and re-joins.
+Reported: status after the disconnect, whether the human is still a showdown contender, status after reconnect.
+Run in a temp cwd (app.py opens SQLite by relative path).   usage: python tests/socket_disconnect.py
+"""
+import contextlib, io, json, os, sys, time
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
+os.environ.setdefault('POKER_ASYNC_MODE', 'threading')
+_real_sleep = time.sleep
+time.sleep = lambda s: _real_sleep(min(s, 0.02) if s < 10 else s)   # keep the 30 s reconnect grace period
+with contextlib.redirect_stdout(io.StringIO()):
+    import app as A
+from poker_engine.player import PlayerStatus
+
+LIVE = (PlayerStatus.PLAYING, PlayerStatus.ALL_IN)
+
+
+def setup(tag):
+    c = A.socketio.test_client(A.app)
+    nick = 'Dc' + tag
+    with contextlib.redirect_stdout(io.StringIO()):
+        c.emit('register_player', {'nickname': nick})
+    me = next(e['args'][0]['player_id'] for e in c.get_received() if e['name'] == 'register_response')
+    req = {'title': 'dc ' + tag, 'small_blind': 10, 'big_blind': 20, 'max_players': 3, 'initial_chips': 1000,
+           'game_mode': 'blinds', 'bots': {'beginner': 2}}
+    with contextlib.redirect_stdout(io.StringIO()):
+        c.emit('create_table', req)
+    tid = next(e['args'][0]['table_id'] for e in c.get_received()
+               if e['name'] == 'room_created' and e['args'][0].get('success'))
+    t = A.tables[tid]
+    with contextlib.redirect_stdout(io.StringIO()):
+        c.emit('start_hand')
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        _real_sleep(0.02)
+        c.get_received()
+        cur = t.get_current_player()
+        if t.hand_in_progress() and cur is not None and cur.id == me:
+            return c, t, me, nick
+    raise SystemExit('RESULT ' + json.dumps({'setup_failed': tag, 'stage': t.game_stage.value}))
+
+
+def probe(tag, prepare):
+    c, t, me, nick = setup(tag)
+    prepare(t.get_player(me), t)
+    hand = t.hand_number
+    with contextlib.redirect_stdout(io.StringIO()):
+        c.disconnect()
+    _real_sleep(0.2)
+    p = t.get_player(me)
+    after_dc = p.status.value
+    contender = p.status in LIVE
+    c2 = A.socketio.test_client(A.app)
+    with contextlib.redirect_stdout(io.StringIO()):
+        c2.emit('register_player', {'nickname': nick})
+        c2.emit('join_table', {'table_id': t.id})
+    _real_sleep(0.2)
+    c2.get_received()
+    out = {'status_after_disconnect': after_dc, 'contender_while_away': contender,
+           'status_after_reconnect': t.get_player(me).status.value,
+           'same_hand': t.hand_number == hand and t.hand_in_progress()}
+    c2.disconnect()
+    return out
+
+
+def fold(p, t):
+    p.status = PlayerStatus.FOLDED
+
+
+def allin(p, t):
+    t.pot += p.chips
+    p.current_bet += p.chips
+    p.total_bet = getattr(p, 'total_bet', 0) + p.chips
+    p.chips = 0
+    p.status = PlayerStatus.ALL_IN
+
+
+def offline_before_next_hand():
+    """Folded, then offline, never reconnects: before the next deal the player must become DISCONNECTED."""
+    c, t, me, nick = setup('off')
+    t.get_player(me).status = PlayerStatus.FOLDED
+    with contextlib.redirect_stdout(io.StringIO()):
+        c.disconnect()
+    _real_sleep(0.2)
+    before = t.get_player(me).status.value
+    t.game_stage = A.GameStage.FINISHED          # the hand is over; what the next deal sees
+    A.mark_offline_humans(t)
+    return {'status_before_deal': before, 'status_at_deal': t.get_player(me).status.value}
+
+
+print('RESULT ' + json.dumps({'folded': probe('fold', fold), 'all_in': probe('allin', allin),
+                              'offline_next_hand': offline_before_next_hand()}, ensure_ascii=False),
+      flush=True)
+os._exit(0)   # do not wait for the 30 s removal threads

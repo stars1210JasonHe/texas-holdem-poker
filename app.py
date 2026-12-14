@@ -162,6 +162,15 @@ def _restore_tournament_seats(table: Table, state: Dict) -> None:
     table.min_raise = table.big_blind
 
 
+def mark_offline_humans(table) -> None:
+    """Before dealing: a human with no live session is DISCONNECTED (not dealt in), whatever status the last hand
+    left them with. Players who went offline while folded or all-in keep that status until here."""
+    online = {info.get('player_id') for info in player_sessions.values() if isinstance(info, dict)}
+    for p in table.players:
+        if not p.is_bot and p.id not in online and p.status not in (PlayerStatus.BROKE, PlayerStatus.DISCONNECTED):
+            p.status = PlayerStatus.DISCONNECTED
+
+
 def after_player_departure(table_id: str) -> None:
     """A player has been removed (Leave button, or the delayed removal after a disconnect).
     No hand in progress: a tournament records the departure now and finishes if one player with chips is left.
@@ -343,6 +352,7 @@ def handle_restart_needed(table_id: str, state_type, data: Dict):
         print("✅ 房间检查通过，开始新手牌...")
         
         # 开始新手牌
+        mark_offline_humans(table)
         success = table.start_new_hand()
         if not success:
             print(f"❌ 新手牌创建失败")
@@ -998,7 +1008,12 @@ def handle_disconnect():
             for table_id, table in list(tables.items()):
                 for player in table.players:
                     if player.id == player_id:
-                        if player.status != PlayerStatus.BROKE:
+                        # mid-hand a folded or all-in player has nothing left to decide: keep the status, so the
+                        # all-in stays a contender and the fold stays a fold (mark_offline_humans catches them
+                        # before the next hand is dealt)
+                        keep = table.hand_in_progress() and player.status in (PlayerStatus.FOLDED,
+                                                                              PlayerStatus.ALL_IN)
+                        if player.status != PlayerStatus.BROKE and not keep:
                             player.status = PlayerStatus.DISCONNECTED
                             print(f"玩家 {nickname} 在房间 {table.title} 标记为断线")
                         # 广播更新的房间状态（其他玩家看到"断线"标识）
@@ -1721,6 +1736,7 @@ def handle_start_hand():
             return
         
         # 开始新手牌
+        mark_offline_humans(table)
         if table.start_new_hand():
             # 广播手牌开始事件
             socketio.emit('hand_started', {
@@ -2236,6 +2252,7 @@ def start_next_round(table_id):
         
         # 玩家状态由 start_new_hand 统一重置（有筹码的发牌，输光的转为观战，断线的保持断线）
         # 开始新手牌
+        mark_offline_humans(table)
         success = table.start_new_hand()
         print(f"🎮 table.start_new_hand() 返回: {success}")
         
