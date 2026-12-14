@@ -146,6 +146,18 @@ python app.py
   翻牌前从按钮左手第一位开始行动，按钮最后行动（有选择权）；翻牌后同样从按钮左手开始。最小下注/加注 = 按钮盲。
   牌型分析面板暂只支持德州扑克（短牌房间里关闭）。
 - 机器人按房间玩法计算胜率（短牌：36 张牌、短牌牌型）；下注阈值与德州扑克相同（未按玩法重新标定）。
+#### 🆚 单挑桌与 🏆 锦标赛（Sit & Go）
+- **单挑桌**：创建房间时“最大玩家数”选 **单挑（2人桌）**，再加 1 个机器人即可一对一。单挑规则由引擎处理：庄家 = 小盲，翻牌前庄家先行动，翻牌后大盲先行动。
+- **锦标赛**：创建房间时勾选 **🏆 锦标赛（单桌 Sit & Go）**。规则选择：
+  - 所有参赛者起始筹码相同（= 初始筹码），发第一手牌时统一设置；开赛后不能再加人（含机器人）。
+  - **按手数升盲，不按时间**：每 N 手升一级（“每级手数”，默认 10）。盲注表可在表单里填写（如 `10/20, 15/30, 20/40`），留空则用默认表：从房间的小盲/大盲开始，倍数 1、1.5、2、3、4、6、8、12、16、24、32、48、64、96、128；最后一级之后保持不变。
+  - 锦标赛只用盲注结构，不能与“按比例下注”组合。
+  - 输光即淘汰（不再发牌）；名次 = 淘汰顺序，最后剩下的人第 1 名。**同一手里多人出局：这手开始时筹码多的人名次靠前**；开始筹码相同则座位靠前者名次靠前（简化处理，正式比赛会并列）。
+  - 人数减到 2 人时自动按单挑规则下盲注（引擎按在座人数判断）。
+  - 中途离桌（仍有筹码）的人在下一手结算时记为淘汰，筹码随人离开。
+  - 奖金只是名义奖池的百分比，不涉及真钱：2 人参赛 100%；3 人及以上 50/30/20。
+  - 结束后弹出最终排名（第 1、2、3…名）；“重新开始”开始新一场锦标赛。
+  - 已知限制：锦标赛设置只存在内存里，服务器重启后该房间变成普通牌桌。
 
 ### 🔧 高级配置
 
@@ -306,6 +318,18 @@ Chosen when creating a room:
   Minimum bet/raise = the button blind. The hand-analysis panel is Hold'em only (off in Short Deck rooms).
 - Bots compute equity with the room's variant (Short Deck: 36-card deck, Short Deck ranking). Their betting
   thresholds are the Hold'em ones (not re-tuned per variant).
+#### 🆚 Heads-up tables and 🏆 tournaments (sit-and-go)
+- **Heads-up**: in the create-room form pick **Heads-up (2 players)** as max players and add one bot. The engine applies heads-up rules: the button posts the small blind and acts first preflop, the big blind acts first after the flop.
+- **Tournament**: tick **🏆 Tournament (single-table Sit & Go)** in the create-room form. Rule choices:
+  - Everyone starts with the same stack (= initial chips), set when the first hand is dealt; no new entries (bots included) once it has started.
+  - **Blind levels rise by hand count, not wall-clock time**: every N hands ("Hands per level", default 10). The blind schedule can be typed in the form (e.g. `10/20, 15/30, 20/40`); left empty, the default starts at the room's small/big blind with multipliers 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128; after the last level the last level stays.
+  - Tournaments use the blinds structure only; they cannot be combined with the proportional ("ante") mode.
+  - A player with 0 chips is eliminated (no longer dealt in); finishing order = bust order, the last player left is 1st. **Several players busting in the same hand: whoever started that hand with more chips finishes higher**; equal starting stacks: the earlier seat finishes higher (a simplification; real tournaments would tie them).
+  - When two players remain, heads-up blind rules apply automatically (the engine decides by the number of seated players).
+  - A player who leaves the table while holding chips is recorded as eliminated when the next hand is settled (the chips leave with them).
+  - Payouts are percentages of a notional prize pool, no money moves: 2 entrants 100%; 3 or more 50/30/20.
+  - Final standings (1st, 2nd, 3rd, ...) are shown when it ends; "Play Again" starts a new tournament.
+  - Known limitation: tournament settings live in memory only; after a server restart the room becomes a normal table.
 
 ### 🔧 Advanced Configuration
 

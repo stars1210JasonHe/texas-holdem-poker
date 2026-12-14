@@ -38,6 +38,8 @@ from poker_engine import Player, Table, Bot, BotLevel
 from poker_engine.player import PlayerAction, PlayerStatus
 from poker_engine.table import GameStage
 from poker_engine.variant import Variant
+from poker_engine.tournament import (Tournament, default_schedule, parse_schedule, validate_schedule,
+                                     DEFAULT_HANDS_PER_LEVEL)
 from database import db
 from game_logger import (
     log_table_created, log_hand_started, log_hand_ended, 
@@ -510,7 +512,8 @@ def get_tables():
                 'created_by': table_data['creator_nickname'],
                 'created_by_id': table_data['created_by'],
                 'created_at': table_data['created_at'],
-                'is_member': table_id in member_table_ids
+                'is_member': table_id in member_table_ids,
+                'tournament': tables[table_id].tournament is not None if table_id in tables else False
             }
             tables_data.append(table_info)
         
@@ -1007,8 +1010,6 @@ def handle_create_table(data):
         
         # 获取创建参数
         title = data.get('name', data.get('title', '新牌桌')).strip()
-        small_blind = int(data.get('small_blind', 10))
-        big_blind = int(data.get('big_blind', 20))
         max_players = int(data.get('max_players', 9))
         initial_chips = int(data.get('initial_chips', 1000))
         bots_config = data.get('bots', {})
@@ -1017,12 +1018,40 @@ def handle_create_table(data):
         except ValueError:
             emit('error', {'message': '未知的玩法'})
             return
+        tournament = None
+        if data.get('tournament'):
+            # 单桌锦标赛：固定起始筹码、按手数升盲；只用盲注结构，不能与按比例下注(ante)组合
+            if data.get('game_mode', 'blinds') != 'blinds':
+                emit('error', {'message': '锦标赛只支持盲注模式'})
+                return
+            try:
+                hands_per_level = int(data.get('hands_per_level') or DEFAULT_HANDS_PER_LEVEL)
+                if not 1 <= hands_per_level <= 100:
+                    raise ValueError('hands_per_level must be 1..100')
+                sched = data.get('blind_schedule')
+                if isinstance(sched, str) and sched.strip():
+                    schedule = parse_schedule(sched)
+                elif isinstance(sched, list) and sched:
+                    schedule = validate_schedule(sched)
+                else:
+                    schedule = default_schedule(int(data.get('small_blind', 10)), int(data.get('big_blind', 20)))
+                tournament = Tournament(initial_chips, schedule, hands_per_level)
+            except (ValueError, TypeError) as e:
+                emit('error', {'message': f'锦标赛参数无效: {e}'})
+                return
+            # 房间的盲注 = 盲注表第一级
+            data = dict(data, small_blind=schedule[0][0], big_blind=schedule[0][1])
+        if tournament is not None and variant.name != 'nlhe':
+            emit('error', {'message': '锦标赛目前只支持德州扑克'})
+            return
         
         # 验证参数
         if not title or len(title) > 50:
             emit('error', {'message': '房间名称无效'})
             return
-        
+        small_blind = int(data.get('small_blind', 10))
+        big_blind = int(data.get('big_blind', 20))
+
         if small_blind <= 0 or big_blind <= small_blind or max_players < 2 or max_players > 9:
             emit('error', {'message': '游戏参数无效'})
             return
@@ -1057,9 +1086,10 @@ def handle_create_table(data):
             big_blind=big_blind,
             max_players=max_players,
             initial_chips=initial_chips,
-            variant=variant
+            variant=variant,
+            tournament=tournament
         )
-        
+
         tables[table_id] = table
         
         # 创建Player对象
@@ -1163,6 +1193,7 @@ def handle_create_table(data):
                     'small_blind': small_blind,
                     'big_blind': big_blind,
                     'max_players': max_players,
+                    'tournament': tournament is not None,
                     'current_players': len([p for p in table.players if not p.is_bot]),
                     'game_stage': 'waiting',
                     'created_by': nickname
@@ -1350,6 +1381,9 @@ def handle_join_table(data):
             return
         
         # 新玩家加入 - 处理选座位参数
+        if table.tournament is not None and table.tournament.started:
+            emit('error', {'message': '锦标赛已开始，不能再加入'})
+            return
         position = data.get('position')  # 从前端获取选择的座位
         if db.join_table(table_id, player_id, position):
             # 内存中也要加入指定位置
@@ -1471,7 +1505,10 @@ def handle_add_bot(data):
         if len(table.players) >= table.max_players:
             emit('error', {'message': '房间已满'})
             return
-        
+        if table.tournament is not None and table.tournament.started:
+            emit('error', {'message': '锦标赛已开始，不能再加入'})
+            return
+
         # 获取机器人等级
         from poker_engine.bot import Bot, BotLevel
         import uuid
@@ -2121,6 +2158,19 @@ def process_bot_actions_delayed(table_id, delay=1):
 
 def build_game_over_data(table) -> Dict:
     """整局结束时的排名信息"""
+    if table.tournament is not None and table.tournament.finished:
+        # 锦标赛：按淘汰顺序排名（第 1 名 = 最后有筹码的人）
+        chips = {p.id: p.chips for p in table.players}
+        rows = table.tournament.standings()
+        champion = rows[0]['nickname'] if rows else None
+        return {
+            'message': f'锦标赛结束，{champion} 夺冠' if champion else '锦标赛结束',
+            'champion': champion,
+            'standings': [{'nickname': r['nickname'], 'chips': chips.get(r['id'], 0), 'is_bot': r['is_bot'],
+                           'place': r['place'], 'payout_pct': r['payout_pct']} for r in rows],
+            'initial_chips': table.initial_chips,
+            'tournament': True
+        }
     standings = sorted(table.players, key=lambda p: p.chips, reverse=True)
     champion = standings[0] if standings and standings[0].chips > 0 else None
     return {
@@ -2159,9 +2209,14 @@ def handle_restart_game(data):
             if not player.is_bot:
                 update_player_chips(player.id, player.chips)
         table.game_stage = GameStage.WAITING
+        if table.tournament is not None:
+            # 新一场锦标赛：清空淘汰记录，盲注回到第一级
+            table.tournament.reset()
+            table.small_blind, table.big_blind = table.tournament.schedule[0]
+            table.min_raise = table.big_blind
         if table_id in next_round_votes:
             del next_round_votes[table_id]
-        
+
         print(f"🔄 房间 {table.title} 重新开始，所有玩家筹码重置为 ${table.initial_chips}")
         socketio.emit('game_restarted', {
             'message': f'重新开始！所有玩家筹码重置为 ${table.initial_chips}',
@@ -2284,6 +2339,8 @@ def handle_hand_end(table_id, winner, showdown_info):
             'winners': winner_list,
             'message': winner_message,
             'table_state': updated_game_state,  # 包含更新后的筹码信息
+            'tournament_eliminated': [{'nickname': e['nickname'], 'is_bot': e['is_bot']}
+                                      for e in showdown_info.get('tournament_eliminated', [])],
             'showdown_info': {
                 'is_showdown': showdown_info.get('is_showdown', False),
                 'community_cards': showdown_info.get('community_cards', []),

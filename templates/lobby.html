@@ -265,11 +265,34 @@
                         class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 text-white"
                         required
                     >
-                        <option value="2">👥 2人桌</option>
-                        <option value="4">👥 4人桌</option>
-                        <option value="6" selected>👥 6人桌</option>
-                        <option value="9">👥 9人桌</option>
+                        <option value="2" id="optHeadsUp" data-i18n="单挑（2人桌）">单挑（2人桌）</option>
+                        <option value="4" data-i18n="4人桌">4人桌</option>
+                        <option value="6" selected data-i18n="6人桌">6人桌</option>
+                        <option value="9" data-i18n="9人桌">9人桌</option>
                     </select>
+                </div>
+            </div>
+
+            <!-- 单桌锦标赛（Sit & Go）：固定起始筹码，按手数升盲，淘汰到只剩一人 -->
+            <div class="bg-gray-700 rounded-lg p-2 sm:p-3">
+                <label class="flex items-center space-x-2 cursor-pointer">
+                    <input type="checkbox" id="tournamentMode" name="tournament" class="w-4 h-4">
+                    <span class="text-white font-medium text-sm sm:text-base">🏆 <span data-i18n="锦标赛（单桌 Sit &amp; Go）">锦标赛（单桌 Sit &amp; Go）</span></span>
+                </label>
+                <div class="text-xs text-gray-400 mt-1" data-i18n="固定起始筹码，每隔N手升盲，输光淘汰，最后一人夺冠">固定起始筹码，每隔N手升盲，输光淘汰，最后一人夺冠</div>
+                <div id="tournamentSettings" class="hidden mt-2 space-y-2">
+                    <div class="flex items-center space-x-2">
+                        <label for="handsPerLevel" class="text-sm text-gray-300" data-i18n="每级手数">每级手数</label>
+                        <input type="number" id="handsPerLevel" name="handsPerLevel" min="1" max="100" value="10"
+                               class="w-20 px-2 py-1 bg-gray-600 border border-gray-500 rounded text-white">
+                    </div>
+                    <div>
+                        <label for="blindSchedule" class="block text-sm text-gray-300" data-i18n="盲注表（可选）">盲注表（可选）</label>
+                        <input type="text" id="blindSchedule" name="blindSchedule"
+                               class="w-full px-2 py-1 bg-gray-600 border border-gray-500 rounded text-white text-sm"
+                               placeholder="10/20, 15/30, 20/40, 30/60 ..." >
+                        <div class="text-xs text-gray-400" data-i18n="留空 = 从小盲/大盲开始的默认盲注表">留空 = 从小盲/大盲开始的默认盲注表</div>
+                    </div>
                 </div>
             </div>
 
@@ -478,6 +501,18 @@
             });
         });
 
+        // 锦标赛只用盲注结构：勾选后切回盲注模式并禁用按比例下注
+        document.getElementById('tournamentMode').addEventListener('change', function() {
+            document.getElementById('tournamentSettings').classList.toggle('hidden', !this.checked);
+            const anteRadio = document.querySelector('input[name="gameMode"][value="ante"]');
+            const blindsRadio = document.querySelector('input[name="gameMode"][value="blinds"]');
+            anteRadio.disabled = this.checked;
+            if (this.checked && anteRadio.checked) {
+                blindsRadio.checked = true;
+                blindsRadio.dispatchEvent(new Event('change'));
+            }
+        });
+
         // 按比例下注滑块控制
         const anteSlider = document.getElementById('antePercentage');
         const anteValue = document.getElementById('antePercentageValue');
@@ -590,6 +625,8 @@
     function closeCreateTableModal() {
         document.getElementById('createTableModal').classList.add('hidden');
         document.getElementById('createTableForm').reset();
+        document.getElementById('tournamentSettings').classList.add('hidden');
+        document.querySelector('input[name="gameMode"][value="ante"]').disabled = false;
         
         // 移动端优化：恢复背景滚动
         if (window.innerWidth <= 640) {
@@ -620,6 +657,13 @@
             ante_percentage: parseFloat(formData.get('antePercentage')) / 100 || 0.02,
             bots: botConfig
         };
+        if (document.getElementById('tournamentMode').checked) {
+            tableData.tournament = true;
+            tableData.game_mode = 'blinds';
+            tableData.hands_per_level = parseInt(formData.get('handsPerLevel')) || 10;
+            const sched = (formData.get('blindSchedule') || '').trim();
+            if (sched) tableData.blind_schedule = sched;
+        }
 
         // 验证数据
         if (gameMode === 'blinds' && tableData.small_blind >= tableData.big_blind) {
@@ -739,7 +783,9 @@
             <div class="bg-gray-800 rounded-lg p-4 border border-gray-700 hover:border-blue-500 transition-colors">
                 <div class="flex justify-between items-start mb-3">
                     <div>
-                        <h3 class="text-lg font-semibold text-white">${escapeHtml(table.title)}</h3>
+                        <h3 class="text-lg font-semibold text-white">${escapeHtml(table.title)}
+                            ${table.tournament ? `<span class="ml-1 px-2 py-0.5 text-xs rounded bg-yellow-700 text-white">🏆 ${I18N.t('锦标赛')}</span>` : ''}
+                            ${table.max_players === 2 ? `<span class="ml-1 px-2 py-0.5 text-xs rounded bg-purple-700 text-white">🆚 ${I18N.t('单挑')}</span>` : ''}</h3>
                         <p class="text-sm text-gray-400">${I18N.t('创建者: {0}', escapeHtml(table.created_by))}${isCreator ? ` <span class="text-yellow-400">${I18N.t('(我)')}</span>` : ''}</p>
                     </div>
                     <div class="text-right">

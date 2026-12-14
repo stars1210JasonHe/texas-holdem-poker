@@ -910,7 +910,12 @@
             updateTableDisplay();
 
             // 刷新页面时整局已结束：重新显示结束弹窗，否则页面没有任何可点的操作
-            if (data.table.game_over) {
+            if (data.table.tournament && data.table.tournament.finished) {
+                const chips = Object.fromEntries(data.table.players.map(p => [p.id, p.chips]));
+                const st = data.table.tournament.standings.map(r => ({ ...r, chips: chips[r.id] || 0 }));
+                showGameOverModal({ champion: st[0] ? st[0].nickname : null, standings: st, tournament: true,
+                                    initial_chips: data.table.initial_chips });
+            } else if (data.table.game_over) {
                 const standings = [...data.table.players].sort((a, b) => b.chips - a.chips)
                     .map(p => ({ nickname: p.nickname, chips: p.chips, is_bot: p.is_bot }));
                 showGameOverModal({
@@ -1121,6 +1126,9 @@
 
     function handleHandEnded(data) {
         console.log('🏆 手牌结束:', data);
+        (data.tournament_eliminated || []).forEach(e => {
+            addActionLog('系统', 'eliminated', 0, `❌ ${I18N.t('{0} 被淘汰', e.nickname)}`);
+        });
         
         // 🎵 音乐集成：手牌结束时切换回平静的游戏桌音乐
         if (window.musicPlayer) {
@@ -1422,6 +1430,18 @@
             gameModeInfo.innerHTML = `⚖️ ${I18N.t('按比例:')} <span id="blindInfo">${antePercentage}%</span>`;
         } else {
             gameModeInfo.innerHTML = `🎯 ${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
+        }
+        const tour = currentTableState.tournament;
+        if (tour) {
+            let lvl = `🏆 ${I18N.t('锦标赛')} · ${I18N.t('级别 {0}', tour.level)}`;
+            if (tour.next_blinds && tour.hands_left_in_level !== null) {
+                lvl += ` · ${I18N.t('{0} 手后升至 {1}', tour.hands_left_in_level, tour.next_blinds[0] + '/' + tour.next_blinds[1])}`;
+            }
+            if (tour.started) lvl += ` · ${I18N.t('剩余 {0}/{1} 人', tour.remaining, tour.entrants)}`;
+            gameModeInfo.innerHTML = `<span id="tournamentInfo">${lvl}</span> | ` + gameModeInfo.innerHTML;
+        }
+        if (currentTableState.max_players === 2) {
+            gameModeInfo.innerHTML = `<span id="headsUpBadge">🆚 ${I18N.t('单挑')}</span> | ` + gameModeInfo.innerHTML;
         }
         document.getElementById('potAmount').textContent = currentTableState.pot;
         document.getElementById('potDisplay').textContent = currentTableState.pot;
@@ -1886,7 +1906,9 @@
         const rows = (data.standings || []).map((p, i) => `
             <div class="flex justify-between items-center bg-gray-700 rounded-lg px-4 py-2 ${i === 0 ? 'border border-yellow-500' : ''}">
                 <span class="text-white">${medals[i] || (i + 1) + '.'} ${p.is_bot ? '🤖' : '👤'} ${p.nickname}</span>
-                <span class="${p.chips > 0 ? 'text-yellow-400 font-bold' : 'text-gray-400'}">$${p.chips}</span>
+                <span class="${p.chips > 0 ? 'text-yellow-400 font-bold' : 'text-gray-400'}">${data.tournament
+                    ? I18N.t('第 {0} 名', p.place) + (p.payout_pct ? ` · ${p.payout_pct}%` : '')
+                    : '$' + p.chips}</span>
             </div>`).join('');
         const modal = document.createElement('div');
         modal.id = 'gameOverModal';
@@ -1895,8 +1917,9 @@
             <div class="bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4">
                 <h3 class="text-2xl font-bold text-white text-center mb-2">🏁 ${I18N.t('游戏结束')}</h3>
                 <p class="text-gray-300 text-center mb-4">${data.champion
-                    ? I18N.t('{0} 赢得了全部筹码', data.champion)
+                    ? (data.tournament ? I18N.t('{0} 夺冠', data.champion) : I18N.t('{0} 赢得了全部筹码', data.champion))
                     : I18N.t('游戏结束')}</p>
+                ${data.tournament ? `<p class="text-xs text-gray-400 text-center mb-2">${I18N.t('奖金为名义奖池的百分比')}</p>` : ''}
                 <div class="space-y-2 mb-6">${rows}</div>
                 <div class="flex gap-3">
                     <button id="restartGameBtn" class="flex-1 bg-green-600 hover:bg-green-500 text-white font-bold py-2.5 rounded-lg">

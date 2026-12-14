@@ -33,7 +33,7 @@ class Table:
     def __init__(self, table_id: str, title: str, small_blind: int = 10, 
                  big_blind: int = 20, max_players: int = 9, initial_chips: int = 1000,
                  game_mode: str = "blinds", ante_percentage: float = 0.02,
-                 variant: Optional[Variant] = None):
+                 variant: Optional[Variant] = None, tournament=None):
         self.id = table_id
         # 玩法：牌堆、底牌张数、牌型评估、下注上限、强制下注结构（默认德州扑克，行为与原引擎完全一致）
         self.variant = variant or Variant.NLHE
@@ -43,6 +43,9 @@ class Table:
             # game_mode="ante" 是德州扑克专用的「按比例下注」选项，与短牌的前注 + 按钮盲不是一回事
             raise ValueError("game_mode 'ante' is a Texas Hold'em option only")
         self.evaluator = self.variant.evaluator
+        if tournament is not None and self.variant.name != "nlhe":
+            # 锦标赛按盲注表升盲，只定义了德州扑克；短牌（前注 + 按钮盲）与奥马哈暂不支持锦标赛
+            raise ValueError("tournaments are Texas Hold'em only")
         self.title = title
         self.small_blind = small_blind
         self.big_blind = big_blind
@@ -52,6 +55,10 @@ class Table:
         # 新增游戏模式参数
         self.game_mode = game_mode  # "blinds" 或 "ante"
         self.ante_percentage = ante_percentage  # 按比例下注的百分比 (例如 0.02 = 2%)
+        # 单桌锦标赛（poker_engine.tournament.Tournament），None = 普通牌桌。锦标赛只用盲注结构
+        if tournament is not None and game_mode != "blinds":
+            raise ValueError("tournament requires game_mode='blinds'")
+        self.tournament = tournament
         
         self.players: List[Player] = []
         self.seats: Dict[int, Optional[Player]] = {i: None for i in range(max_players)}
@@ -139,6 +146,11 @@ class Table:
         active_players = [p for p in ordered if p.status != PlayerStatus.DISCONNECTED and p.chips > 0]
         if len(active_players) < 2:
             return False
+        if self.tournament is not None:
+            if self.tournament.finished:
+                return False
+            # 锦标赛：按已打手数设置本手盲注级别（在下盲注之前）
+            self.tournament.before_hand(self, active_players)
 
         # 庄家按座位顺序轮换到下一位有筹码的玩家（第一手牌为第一位）
         if self.dealer_id is None or self.hand_number == 0:
@@ -910,6 +922,7 @@ class Table:
             'can_start': (len([p for p in self.players if p.chips > 0 and p.status != PlayerStatus.DISCONNECTED]) >= 2
                           and self.game_stage == GameStage.WAITING),
             'initial_chips': self.initial_chips,
+            'tournament': self.tournament.to_dict() if self.tournament is not None else None,
             # 打过至少一手、且只剩一名玩家有筹码：整局结束，等待重新开始
             'game_over': (self.hand_number > 0 and self.game_stage in (GameStage.WAITING, GameStage.FINISHED)
                           and len([p for p in self.players if p.chips > 0]) < 2),
@@ -1175,6 +1188,10 @@ class Table:
             if p.chips <= 0 and p in self.players and p.status != PlayerStatus.DISCONNECTED:
                 p.status = PlayerStatus.BROKE
                 print(f"💸 {p.nickname} 筹码输光，转为观战")
+
+        if self.tournament is not None:
+            showdown_info['tournament_eliminated'] = self.tournament.after_hand(self)
+            showdown_info['tournament_finished'] = self.tournament.finished
 
         self.game_stage = GameStage.FINISHED
         return showdown_info
