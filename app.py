@@ -1016,9 +1016,13 @@ def handle_disconnect():
 def handle_register_player(data):
     """处理玩家注册"""
     try:
-        nickname = data.get('nickname', '').strip()
+        nickname = (data.get('nickname') or '').strip() if isinstance(data, dict) else ''
         if not nickname:
             emit('error', {'message': '昵称不能为空'})
+            return
+        if not validate_nickname(nickname):
+            # same rule as /api/join: 1-20 chars, CJK / letters / digits / _ - space only
+            emit('error', {'message': '昵称只能包含中文、英文、数字、下划线、连字符和空格，长度1-20个字符'})
             return
         
         # 检查是否已经有相同昵称的玩家在线

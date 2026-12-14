@@ -173,6 +173,13 @@
 {% block scripts %}
 <script src="/static/js/hand_analysis.js"></script>
 <script>
+    // Player-controlled strings (nicknames) must never reach innerHTML unescaped.
+    function esc(text) {
+        return String(text == null ? '' : text)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
     let tableId = '{{ table_id }}';
     let currentTableState = null;
     let myPlayerId = null;
@@ -1166,7 +1173,7 @@
                                 <div class="flex items-center justify-between mb-2">
                                     <div class="flex items-center gap-2">
                                         <span class="text-2xl">${rankEmoji}</span>
-                                        <span class="text-lg font-semibold text-white">${playerType} ${player.nickname}</span>
+                                        <span class="text-lg font-semibold text-white">${playerType} ${esc(player.nickname)}</span>
                                         <span class="${resultColor} font-medium">
                                             ${player.result === 'winner' ? I18N.t('赢得 ${0}', player.winnings) : I18N.t('败北')}
                                         </span>
@@ -1242,7 +1249,7 @@
             winnersHtml += `
                 <div class="mb-4 p-4 bg-green-800 rounded-lg">
                     <div class="text-lg font-bold text-green-200 mb-2">
-                        🏆 获胜者: ${winner.nickname}
+                        🏆 获胜者: ${esc(winner.nickname)}
                     </div>
                     <div class="text-green-300 mb-2">
                         获得奖金: $${winner.amount || 0}
@@ -1461,7 +1468,7 @@
             playerDiv.innerHTML = `
                 <div class="flex justify-between items-center mb-1.5">
                     <div class="font-bold ${isMe ? 'text-yellow-400' : 'text-white'} truncate">
-                        ${player.is_bot ? '🤖 ' : '👤 '}${player.nickname} ${isMe ? I18N.t('(你)') : ''}
+                        ${player.is_bot ? '🤖 ' : '👤 '}${esc(player.nickname)} ${isMe ? I18N.t('(你)') : ''}
                     </div>
                     ${isCurrentPlayer && currentTableState.game_stage !== 'waiting' ? 
                         `<span class="bg-green-500 text-white px-2 py-0.5 rounded-full text-xs font-bold animate-bounce whitespace-nowrap">🎯 ${player.is_bot ? I18N.t('行动中') : I18N.t('你的回合')}</span>` 
@@ -1743,8 +1750,8 @@
         logContainer.innerHTML = recentLogs.map(log => `
             <div class="mb-1 border-b border-gray-600 pb-1">
                 <span class="text-gray-400 text-xs">${log.timestamp}</span>
-                <span class="text-white font-medium">${log.playerName}</span>
-                <span class="text-gray-300">${log.text}</span>
+                <span class="text-white font-medium">${esc(log.playerName)}</span>
+                <span class="text-gray-300">${esc(log.text)}</span>
             </div>
         `).join('');
         
@@ -1811,7 +1818,7 @@
         const medals = ['🥇', '🥈', '🥉'];
         const rows = (data.standings || []).map((p, i) => `
             <div class="flex justify-between items-center bg-gray-700 rounded-lg px-4 py-2 ${i === 0 ? 'border border-yellow-500' : ''}">
-                <span class="text-white">${medals[i] || (i + 1) + '.'} ${p.is_bot ? '🤖' : '👤'} ${p.nickname}</span>
+                <span class="text-white">${medals[i] || (i + 1) + '.'} ${p.is_bot ? '🤖' : '👤'} ${esc(p.nickname)}</span>
                 <span class="${p.chips > 0 ? 'text-yellow-400 font-bold' : 'text-gray-400'}">${data.tournament
                     ? I18N.t('第 {0} 名', p.place) + (p.payout_pct ? ` · ${p.payout_pct}%` : '')
                     : '$' + p.chips}</span>
@@ -1823,7 +1830,7 @@
             <div class="bg-gray-800 rounded-lg p-6 max-w-md w-full mx-4">
                 <h3 class="text-2xl font-bold text-white text-center mb-2">🏁 ${I18N.t('游戏结束')}</h3>
                 <p class="text-gray-300 text-center mb-4">${data.champion
-                    ? (data.tournament ? I18N.t('{0} 夺冠', data.champion) : I18N.t('{0} 赢得了全部筹码', data.champion))
+                    ? (data.tournament ? I18N.t('{0} 夺冠', esc(data.champion)) : I18N.t('{0} 赢得了全部筹码', esc(data.champion)))
                     : I18N.t('游戏结束')}</p>
                 ${data.tournament ? `<p class="text-xs text-gray-400 text-center mb-2">${I18N.t('奖金为名义奖池的百分比')}</p>` : ''}
                 <div class="space-y-2 mb-6">${rows}</div>
@@ -2042,7 +2049,7 @@
                                         ${record.opponents.length > 0 ? `
                                             <div class="text-gray-500 text-xs mt-1">
                                                 对手: ${record.opponents.slice(0, 2).map(op => 
-                                                    `${op.is_bot ? '🤖' : '👤'}${op.nickname}`
+                                                    `${op.is_bot ? '🤖' : '👤'}${esc(op.nickname)}`
                                                 ).join(', ')}${record.opponents.length > 2 ? '...' : ''}
                                             </div>
                                         ` : ''}
@@ -2092,7 +2099,7 @@
         modal.innerHTML = `
             <div class="bg-gray-800 rounded-lg p-6 max-w-6xl w-full mx-4 max-h-[90vh] overflow-y-auto">
                 <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-xl font-bold text-white">📊 ${data.nickname} 的详细摊牌历史</h3>
+                    <h3 class="text-xl font-bold text-white">📊 ${esc(data.nickname)} 的详细摊牌历史</h3>
                     <button onclick="this.closest('.fixed').remove()" class="text-gray-400 hover:text-white">
                         <span class="text-2xl">&times;</span>
                     </button>
@@ -2160,7 +2167,7 @@
                                             ${record.opponents.map(opponent => `
                                                 <div class="flex justify-between">
                                                     <span class="text-gray-300">
-                                                        ${opponent.is_bot ? '🤖' : '👤'} ${opponent.nickname}
+                                                        ${opponent.is_bot ? '🤖' : '👤'} ${esc(opponent.nickname)}
                                                     </span>
                                                     <span class="text-gray-400">
                                                         #${opponent.rank_position} ${opponent.hand_description}
@@ -2199,7 +2206,7 @@
                 <div><strong>游戏阶段:</strong> <span class="text-yellow-400">${currentTableState.game_stage || 'unknown'}</span></div>
                 <div><strong>当前玩家:</strong> <span class="text-green-400">${currentTableState.current_player_id || 'none'}</span></div>
                 <div><strong>我的ID:</strong> <span class="text-blue-400">${myPlayerId || 'none'}</span></div>
-                <div><strong>我的昵称:</strong> <span class="text-blue-400">${currentPlayer ? currentPlayer.nickname : 'none'}</span></div>
+                <div><strong>我的昵称:</strong> <span class="text-blue-400">${currentPlayer ? esc(currentPlayer.nickname) : 'none'}</span></div>
                 <div><strong>找到我的玩家:</strong> <span class="text-${myPlayer ? 'green' : 'red'}-400">${myPlayer ? '✅' : '❌'}</span></div>
                 ${myPlayer ? `
                     <div><strong>我的状态:</strong> <span class="text-purple-400">${myPlayer.status}</span></div>
