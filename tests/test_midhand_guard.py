@@ -31,3 +31,8 @@ def test_vote_mid_hand_refused(result):
 def test_restart_while_all_in_refused(result):
     r = result['restart_mid_allin']
     assert not r['restarted'] and not r['new_hand'] and r['errors'], r
+
+
+def test_maintenance_keeps_all_in_player(result):
+    r = result['cleanup_mid_allin']
+    assert r['all_in_player_still_seated'] and r['chips_conserved'], r

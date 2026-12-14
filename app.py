@@ -2082,7 +2082,12 @@ def cleanup_empty_tables():
                 print(f"   发现纯机器人房间: {table.title}")
             
             # 检查是否有破产玩家卡住的情况
-            broke_players = [p for p in table.players if p.chips <= 0]
+            # Not mid-hand (an all-in player has 0 chips behind but is still in the pot), and not in a tournament
+            # (busted players stay seated as observers; the standings need them).
+            if table.hand_in_progress() or table.tournament is not None:
+                broke_players = []
+            else:
+                broke_players = [p for p in table.players if p.chips <= 0]
             if len(broke_players) > 0:
                 print(f"   发现破产玩家 {len(broke_players)} 个在房间 {table.title}")
                 # 移除破产玩家

@@ -75,6 +75,19 @@ def allin_human(t, me):
     p.status = PlayerStatus.ALL_IN
 
 
-out = {'vote_mid_hand': probe('vote', 'vote_next_round', lambda t, me: None),
+def cleanup_mid_allin():
+    """The 180 s maintenance job runs while one player is all-in: that player must stay at the table."""
+    c, t, me = setup('cleanup')
+    allin_human(t, me)
+    before = total(t)
+    with contextlib.redirect_stdout(io.StringIO()):
+        A.cleanup_empty_tables()
+    still = t.get_player(me) is not None and A.tables.get(t.id) is t
+    c.disconnect()
+    return {'all_in_player_still_seated': still, 'chips_conserved': total(t) == before}
+
+
+out = {'cleanup_mid_allin': cleanup_mid_allin(),
+       'vote_mid_hand': probe('vote', 'vote_next_round', lambda t, me: None),
        'restart_mid_allin': probe('restart', 'restart_game', allin_human)}
 print('RESULT ' + json.dumps(out, ensure_ascii=False))
