@@ -1,6 +1,6 @@
 """Browser smoke for mode A (tournament) and mode B (heads-up).
 
-Starts app.py on POKER_SMOKE_PORT (default 8891) with POKER_ASYNC_MODE=threading in a temp cwd, then, in
+Starts app.py on POKER_SMOKE_PORT (default: a free port) with POKER_ASYNC_MODE=threading in a temp cwd, then, in
 headless Chromium with --mute-audio: open the start page, enter the lobby, create the room through the
 create-room form, add a bot with the table's "add bot" button, start a hand, play it with the action
 buttons (check / call), and assert the human sees exactly 2 card elements and the hand ends.
@@ -15,7 +15,15 @@ import pytest
 pytestmark = pytest.mark.skipif(os.environ.get('SKIP_BROWSER') == '1', reason='SKIP_BROWSER=1')
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PORT = int(os.environ.get('POKER_SMOKE_PORT', '8891'))
+def _free_port():
+    """A port nobody listens on now: a fixed 8891 collided with another checkout's suite on this machine (2026-12-14)."""
+    import socket
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+PORT = int(os.environ['POKER_SMOKE_PORT']) if os.environ.get('POKER_SMOKE_PORT') else _free_port()
 BASE = f'http://127.0.0.1:{PORT}'
 
 
