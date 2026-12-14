@@ -5,7 +5,8 @@ SQLite files by relative path).
 
 usage: python tests/socket_leave.py <scenario>
   two_humans        A and B, no bots; after hand 1 B clicks Leave            -> A alone: tournament must finish
-  two_humans_disc   same, but B's connection drops and is not restored        -> same (the delayed-removal path)
+  two_humans_disc   same, but B's connection drops and is not restored        -> POKER_ABSENT_TOURNAMENT decides (WS6):
+                    eliminate = removed after the grace, tournament finishes; blind_off = B keeps the seat, away
   with_bot          A, B and one bot; after hand 1 B clicks Leave             -> 2 left: tournament must go on
   mid_hand          A and B, no bots; B clicks Leave while hand 1 is running  -> reported, see the test
 Prints one JSON line 'RESULT {...}'.
@@ -101,6 +102,9 @@ def run():
     go = [e['args'][0] for e in ev_a if e['name'] == 'game_over']
     out['game_over'] = go[0] if go else None
     out['stage'] = table.game_stage.value
+    out['b_seated'] = table.get_player(idb) is not None
+    out['away_ids'] = sorted(getattr(table, 'away_ids', ()) or ())
+    out['b_status'] = table.get_player(idb).status.value if table.get_player(idb) else None
     row = A.db.get_table(tid)
     out['db_state'] = json.loads(row['tournament_state']) if row and row.get('tournament_state') else None
     if scenario == 'with_bot':
