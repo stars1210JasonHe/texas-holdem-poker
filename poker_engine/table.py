@@ -13,7 +13,8 @@ from .player import Player, PlayerStatus, PlayerAction
 from .bot import Bot, BotLevel
 from .hand_evaluator import HandEvaluator, HandRank
 from .equity import equity_vs_random
-from .variant import Variant, ANTE_BUTTON_BLIND, NO_LIMIT
+from .variant import Variant, ANTE_BUTTON_BLIND, NO_LIMIT, POT_LIMIT
+from .pot_limit import pot_limit_bounds, pot_limit_max_raise_to, min_raise_to as pot_limit_min_raise_to
 
 
 class GameStage(Enum):
@@ -37,7 +38,7 @@ class Table:
         self.id = table_id
         # 玩法：牌堆、底牌张数、牌型评估、下注上限、强制下注结构（默认德州扑克，行为与原引擎完全一致）
         self.variant = variant or Variant.NLHE
-        if self.variant.betting != NO_LIMIT:
+        if self.variant.betting not in (NO_LIMIT, POT_LIMIT):
             raise NotImplementedError(f"{self.variant.betting} betting is not wired into Table yet")
         if self.variant.name != "nlhe" and game_mode != "blinds":
             # game_mode="ante" 是德州扑克专用的「按比例下注」选项，与短牌的前注 + 按钮盲不是一回事
@@ -354,6 +355,23 @@ class Table:
         """最小加注到的总额：当前下注 + 本轮最近一次完整加注的幅度"""
         return self.current_bet + max(self.last_raise_size, self.min_bet())
 
+    @property
+    def is_pot_limit(self) -> bool:
+        return self.variant.betting == POT_LIMIT
+
+    def pot_limit_cap(self, player: Player) -> int:
+        """
+        底池限注：该玩家本轮最多下注/加注到的总额（不考虑筹码）= 当前下注 + (底池 + 跟注额)，
+        且不低于最小下注/最小加注（底池很小时仍可最小下注）。self.pot 已包含本轮所有下注。
+        """
+        lo = pot_limit_min_raise_to(self.current_bet, self.last_raise_size, self.min_bet())
+        return max(lo, pot_limit_max_raise_to(self.pot, self.current_bet, player.current_bet))
+
+    def pot_limit_bounds_for(self, player: Player) -> Dict[str, int]:
+        """底池限注下该玩家的合法下注区间（含筹码）：{'min_to', 'max_to', 'all_in_to', 'to_call'}"""
+        return pot_limit_bounds(self.pot, self.current_bet, player.current_bet, player.chips,
+                                self.last_raise_size, self.min_bet())
+
     def _commit_chips(self, player: Player, to_amount: int) -> int:
         """把玩家本轮下注补到 to_amount（筹码不足则全下），返回实际投入，并更新当前下注/最小加注"""
         added = player.place_bet(max(0, to_amount - player.current_bet))
@@ -415,8 +433,13 @@ class Table:
             return done(PlayerAction.CALL, added, f"跟注 ${added}")
 
         if action == PlayerAction.ALL_IN:
-            added = self._commit_chips(player, max_to)
-            return done(PlayerAction.ALL_IN, added, f"全下 ${added}")
+            if self.is_pot_limit and max_to > self.pot_limit_cap(player):
+                # 底池限注：筹码超过上限的「全下」不能推全部筹码，按「下注/加注到底池上限」处理
+                action = PlayerAction.RAISE if self.current_bet > 0 else PlayerAction.BET
+                amount = self.pot_limit_cap(player)
+            else:
+                added = self._commit_chips(player, max_to)
+                return done(PlayerAction.ALL_IN, added, f"全下 ${added}")
 
         if action == PlayerAction.BET and self.current_bet > 0:
             if strict:
@@ -438,6 +461,15 @@ class Table:
                 return self._execute_action(player, PlayerAction.CALL, 0, strict=False)
         else:
             return reject('无效的动作')
+
+        if self.is_pot_limit:
+            # 底池限注：真人超过上限直接拒绝；机器人修正到上限（最小下注/加注规则不变）
+            cap = self.pot_limit_cap(player)
+            if amount > cap:
+                if strict:
+                    verb = '下注' if action == PlayerAction.BET else '加注到'
+                    return reject(f'底池限注：最大{verb} ${min(cap, max_to)}')
+                amount = cap
 
         if amount >= max_to:
             # 金额达到或超过全部筹码，按全下处理（全下可以低于最小额）
@@ -483,6 +515,7 @@ class Table:
             'min_bet': self.min_bet(),
             'min_raise_to': self.min_raise_to(),
             'min_raise': self.min_raise,
+            **({'max_raise_to': self.pot_limit_bounds_for(player)['max_to']} if self.is_pot_limit else {}),
             # 仍在牌局中的人数（含已全下者），对手数 = 该值 - 1
             'active_players': len(contenders),
             'num_opponents': max(1, len(contenders) - 1),
@@ -918,6 +951,9 @@ class Table:
             'current_player_id': current_player.id if current_player else None,
             'min_bet': self.min_bet(),
             'min_raise_to': self.min_raise_to(),
+            # 底池限注：当前行动玩家最多下注/加注到的总额（已按其筹码截断），前端用作滑块与输入框的上限
+            **({'max_raise_to': self.pot_limit_bounds_for(current_player)['max_to'] if current_player else None}
+               if self.is_pot_limit else {}),
             'players': [p.to_dict(include_hole_cards=(p.id == player_id)) for p in self.players],
             'can_start': (len([p for p in self.players if p.chips > 0 and p.status != PlayerStatus.DISCONNECTED]) >= 2
                           and self.game_stage == GameStage.WAITING),

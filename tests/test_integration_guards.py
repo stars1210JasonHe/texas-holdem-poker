@@ -15,3 +15,14 @@ def test_tournament_with_nlhe_allowed_control():
     t = Table('t', 't', 10, 20, max_players=6, initial_chips=1000,
               tournament=Tournament(1000, default_schedule(10, 20), 10))
     assert t.tournament is not None and t.variant.name == 'nlhe'
+
+
+def test_tournament_with_plo_refused():
+    with pytest.raises(ValueError):
+        Table('t', 't', 10, 20, max_players=6, initial_chips=1000, variant=Variant.PLO,
+              tournament=Tournament(1000, default_schedule(10, 20), 10))
+
+
+def test_ante_mode_with_plo_refused():
+    with pytest.raises(ValueError):
+        Table('t', 't', 10, 20, max_players=6, initial_chips=1000, variant=Variant.PLO, game_mode='ante')

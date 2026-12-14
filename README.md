@@ -144,8 +144,15 @@ python app.py
   **三条 > 顺子**（Triton 规则，默认；`Variant.SHORT_DECK.with_options(straight_beats_trips=True)` 一个开关切换为经典的顺子 > 三条）。
   强制下注：**每人交前注 + 按钮位下一个按钮盲**（Triton 式）。房间的「小盲」设置即前注额，「大盲」即按钮盲额。
   翻牌前从按钮左手第一位开始行动，按钮最后行动（有选择权）；翻牌后同样从按钮左手开始。最小下注/加注 = 按钮盲。
-  牌型分析面板暂只支持德州扑克（短牌房间里关闭）。
-- 机器人按房间玩法计算胜率（短牌：36 张牌、短牌牌型）；下注阈值与德州扑克相同（未按玩法重新标定）。
+  牌型分析面板暂只支持德州扑克（短牌与奥马哈房间里关闭）。
+- **底池限注奥马哈（PLO）**：52 张牌，每人 **4 张底牌**，成牌必须用**恰好 2 张底牌 + 3 张公共牌**
+  （公共牌四张同花、自己只有一张同花色底牌时不算同花）。大小盲结构与德州扑克相同。
+  **底池限注**：最多加注到 = 当前下注 + (底池 + 跟注额)，例如底池 100、面对 50 的下注，最多加注到 250；
+  空街首注最多下底池。最小下注/加注规则不变。真人超过上限会被拒绝并提示上限；机器人超过上限按上限执行；
+  筹码超过上限时「全下」按「加注到上限」执行（按钮显示为「下满底池 $X」），筹码不足上限时仍是真正的全下。
+  下注滑块与输入框的上限由服务端给出（`max_raise_to`）。牌型分析面板在奥马哈房间里关闭。
+- 机器人按房间玩法计算胜率（短牌：36 张牌、短牌牌型；奥马哈：`poker_engine/omaha.py` 的 2+3 规则胜率）；
+  下注阈值与德州扑克相同（未按玩法重新标定）。
 #### 🆚 单挑桌与 🏆 锦标赛（Sit & Go）
 - **单挑桌**：创建房间时“最大玩家数”选 **单挑（2人桌）**，再加 1 个机器人即可一对一。单挑规则由引擎处理：庄家 = 小盲，翻牌前庄家先行动，翻牌后大盲先行动。
 - **锦标赛**：创建房间时勾选 **🏆 锦标赛（单桌 Sit & Go）**。规则选择：
@@ -315,9 +322,16 @@ Chosen when creating a room:
   Forced bets: **every player antes and the button posts a button blind** (Triton style). The room's
   "small blind" field is the ante and its "big blind" field the button blind. Pre-flop action starts left of the
   button and the button acts last (it has the option); post-flop also starts left of the button.
-  Minimum bet/raise = the button blind. The hand-analysis panel is Hold'em only (off in Short Deck rooms).
-- Bots compute equity with the room's variant (Short Deck: 36-card deck, Short Deck ranking). Their betting
-  thresholds are the Hold'em ones (not re-tuned per variant).
+  Minimum bet/raise = the button blind. The hand-analysis panel is Hold'em only (off in Short Deck and PLO rooms).
+- **Pot-Limit Omaha (PLO)**: 52 cards, **4 hole cards** each; a hand is **exactly 2 hole cards + exactly 3 board
+  cards** (four hearts on the board and one heart in your hand is not a flush). Small + big blind as in Hold'em.
+  **Pot limit**: the largest raise is to current bet + (pot + amount to call), e.g. pot 100 facing a bet of 50 ->
+  raise to at most 250; an opening bet is at most the pot. Minimum bet/raise rules are unchanged. A human
+  over-limit bet is rejected with the limit in the message; a bot's is executed at the limit. With a stack above the
+  limit, ALL-IN means a raise to the limit (the button reads "Pot $X"); below it, it is a real all-in. The bet
+  slider/input max comes from the server (`max_raise_to`). The hand-analysis panel is off in PLO rooms.
+- Bots compute equity with the room's variant (Short Deck: 36-card deck, Short Deck ranking; PLO: the 2 + 3 equity
+  in `poker_engine/omaha.py`). Their betting thresholds are the Hold'em ones (not re-tuned per variant).
 #### 🆚 Heads-up tables and 🏆 tournaments (sit-and-go)
 - **Heads-up**: in the create-room form pick **Heads-up (2 players)** as max players and add one bot. The engine applies heads-up rules: the button posts the small blind and acts first preflop, the big blind acts first after the flop.
 - **Tournament**: tick **🏆 Tournament (single-table Sit & Go)** in the create-room form. Rule choices:

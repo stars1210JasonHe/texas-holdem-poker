@@ -9,6 +9,8 @@ Equity calculation for bots and helper tools
 - preflop_equity: 翻牌前胜率，按手牌类型（点数 + 是否同花）与对手人数缓存
 - 所有胜率函数接受 variant（默认德州扑克 Variant.NLHE）：牌堆、底牌张数与牌型评估都随玩法切换。
   短牌用 eval7_short_deck（36 张，A-6-7-8-9 顺子，同花 > 葫芦，三条/顺子顺序可切换）。
+- 奥马哈（Variant.PLO，4 张底牌，必须 2 张底牌 + 3 张公共牌）：三个函数整体转给 omaha.py 的
+  plo_equity_vs_random / plo_equity_vs_known / plo_preflop_equity（eval7 按德州规则评 9 张牌，不能用）。
 """
 
 import itertools
@@ -18,7 +20,7 @@ from functools import lru_cache
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .card import Card, Suit
-from .variant import Variant, KIND_HOLDEM, KIND_SHORT_DECK
+from .variant import Variant, KIND_HOLDEM, KIND_SHORT_DECK, KIND_OMAHA
 
 _SUIT_INDEX = {Suit.HEARTS: 0, Suit.DIAMONDS: 1, Suit.CLUBS: 2, Suit.SPADES: 3}
 FULL_DECK = [rank * 4 + suit for rank in range(2, 15) for suit in range(4)]
@@ -215,6 +217,9 @@ def equity_vs_random(hole: Sequence[Card], board: Sequence[Card], num_opponents:
     """对 num_opponents 名随机手牌对手的蒙特卡洛胜率：{'equity', 'win', 'tie', 'lose'}"""
     rng = rng or random
     variant = variant or Variant.NLHE
+    if variant.kind == KIND_OMAHA:
+        from .omaha import plo_equity_vs_random
+        return plo_equity_vs_random(hole, board, num_opponents, iterations, rng)
     eval7 = variant.bot_eval
     h = variant.hole_cards
     num_opponents = max(1, num_opponents)
@@ -257,6 +262,9 @@ def equity_vs_known(hole: Sequence[Card], opponent_holes: Sequence[Sequence[Card
     """
     rng = rng or random
     variant = variant or Variant.NLHE
+    if variant.kind == KIND_OMAHA:
+        from .omaha import plo_equity_vs_known
+        return plo_equity_vs_known(hole, opponent_holes, board, max_boards, rng, dead_cards)
     eval7 = variant.bot_eval
     my_cards = cards_to_ints(hole)
     opp_cards = [cards_to_ints(h) for h in opponent_holes if len(h) == variant.hole_cards]
@@ -321,6 +329,9 @@ def _preflop_equity_cached(high: int, low: int, suited: bool, num_opponents: int
 
 def preflop_equity(hole: Sequence[Card], num_opponents: int, variant: Optional[Variant] = None) -> float:
     """翻牌前对 num_opponents 名随机对手的胜率（结果缓存，同一手牌类型只算一次）"""
+    if variant is not None and variant.kind == KIND_OMAHA:
+        from .omaha import plo_preflop_equity, BOT_PREFLOP_ITERATIONS
+        return plo_preflop_equity(hole, num_opponents, BOT_PREFLOP_ITERATIONS)
     high, low, suited = hand_class(hole)
     n = max(1, min(num_opponents, 8))
     if variant is None or variant.key == 'nlhe':

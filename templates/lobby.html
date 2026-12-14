@@ -166,6 +166,13 @@
                             <div class="text-gray-400 text-xs" data-i18n="36张牌，前注+按钮盲，三条>顺子">36张牌，前注+按钮盲，三条>顺子</div>
                         </div>
                     </label>
+                    <label class="cursor-pointer">
+                        <input type="radio" name="variant" value="plo" id="variantPlo" class="sr-only peer">
+                        <div class="bg-gray-700 border-2 border-gray-600 rounded-lg p-2 sm:p-3 peer-checked:border-green-500 peer-checked:bg-green-900/30 hover:border-gray-500 transition-colors">
+                            <div class="text-white font-medium text-sm sm:text-base">🂠 <span data-i18n="底池限注奥马哈">底池限注奥马哈</span></div>
+                            <div class="text-gray-400 text-xs" data-i18n="52张牌，4张底牌（2+3），底池限注">52张牌，4张底牌（2+3），底池限注</div>
+                        </div>
+                    </label>
                 </div>
             </div>
 
@@ -474,9 +481,12 @@
         // 玩法切换：短牌只有「前注 + 按钮盲」结构，按比例下注是德州专用选项
         document.querySelectorAll('input[name="variant"]').forEach(radio => {
             radio.addEventListener('change', function() {
-                const shortDeck = this.value === 'short_deck' && this.checked;
-                document.getElementById('gameModeSection').classList.toggle('hidden', shortDeck);
-                if (shortDeck) {
+                if (!this.checked) return;
+                const shortDeck = this.value === 'short_deck';
+                // 按比例下注是德州扑克专用选项：短牌与奥马哈都只用盲注结构
+                const holdemOnly = this.value !== 'nlhe';
+                document.getElementById('gameModeSection').classList.toggle('hidden', holdemOnly);
+                if (holdemOnly) {
                     document.querySelector('input[name="gameMode"][value="blinds"]').checked = true;
                     document.getElementById('blindsSettings').classList.remove('hidden');
                     document.getElementById('anteSettings').classList.add('hidden');
@@ -667,7 +677,7 @@
 
         // 验证数据
         if (gameMode === 'blinds' && tableData.small_blind >= tableData.big_blind) {
-            showNotification(I18N.t(variant === 'nlhe' ? '大盲注必须大于小盲注' : '按钮盲必须大于前注'), 'warning');
+            showNotification(I18N.t(variant === 'short_deck' ? '按钮盲必须大于前注' : '大盲注必须大于小盲注'), 'warning');
             return;
         }
 
@@ -798,6 +808,7 @@
                 <div class="grid grid-cols-2 gap-4 text-sm text-gray-300 mb-4">
                     <div>
                         ${table.variant === 'short_deck' ? `<span class="text-purple-300">🃏 ${I18N.t('短牌（6+）')}</span><br>` : ''}
+                        ${table.variant === 'plo' ? `<span class="text-green-300">🂠 ${I18N.t('底池限注奥马哈')}</span><br>` : ''}
                         <span class="text-gray-500">${table.game_mode === 'ante' ? I18N.t('模式:') : I18N.t('盲注:')}</span>
                         <span class="text-white">
                             ${table.game_mode === 'ante' 

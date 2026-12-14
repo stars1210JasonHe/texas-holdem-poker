@@ -13,6 +13,9 @@ POKER_ASYNC_MODE = os.environ.get('POKER_ASYNC_MODE', 'eventlet')
 POKER_HOST = os.environ.get('POKER_HOST', '0.0.0.0')
 POKER_PORT = int(os.environ.get('POKER_PORT', '8888'))
 POKER_DEBUG = os.environ.get('POKER_DEBUG', 'false').lower() in ('1', 'true', 'yes')
+#   POKER_ALLOW_WERKZEUG: threading 模式下 Flask-SocketIO 只在 stdin 是终端时才肯启动 Werkzeug 服务器；
+#   无终端启动（自动化测试的子进程）时设为 1 显式放行。默认关闭，行为不变。
+POKER_ALLOW_WERKZEUG = os.environ.get('POKER_ALLOW_WERKZEUG', 'false').lower() in ('1', 'true', 'yes')
 
 # ⚠️ eventlet 模式必须在导入其他库之前完成 monkey patch，
 # 否则 time.sleep 等调用会阻塞整个服务器（所有玩家连接卡死）
@@ -207,7 +210,10 @@ def _process_bot_actions_locked(table_id: str):
                     'min_bet': table.big_blind,
                     'pot': table.pot,
                     'your_bet': current_player.current_bet,
-                    'your_chips': current_player.chips
+                    'your_chips': current_player.chips,
+                    # 底池限注（PLO）：本次最多下注/加注到的总额，前端用作滑块与输入框上限
+                    **({'max_raise_to': table.pot_limit_bounds_for(current_player)['max_to']}
+                       if table.is_pot_limit else {})
                 }, room=player_session)
                 
                 return result
@@ -2567,4 +2573,5 @@ if __name__ == '__main__':
         print("🎮 游戏已准备就绪！")
         print("⚙️ 自动维护已启动 (每3分钟清理空房间)")
     
-    socketio.run(app, host=POKER_HOST, port=POKER_PORT, debug=POKER_DEBUG) 
+    run_kwargs = {'allow_unsafe_werkzeug': True} if POKER_ALLOW_WERKZEUG and POKER_ASYNC_MODE == 'threading' else {}
+    socketio.run(app, host=POKER_HOST, port=POKER_PORT, debug=POKER_DEBUG, **run_kwargs) 
