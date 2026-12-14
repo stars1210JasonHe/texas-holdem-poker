@@ -6,6 +6,7 @@ within the 30 s grace period). Now an abandoned seat is left automatically; only
 with chips in a running tournament) is refused.
 Third round: the old seat is given up only once the new seat exists (a create or join that fails at any step,
 including the database write, keeps it), the socket.io room is left too, and SHOWDOWN counts as an unsettled hand.
+Joining builds a fresh Player object per table, so a second table cannot overwrite the first table's hand state.
 """
 import json, os, subprocess, sys, textwrap
 
@@ -89,6 +90,24 @@ SCRIPT = textwrap.dedent('''
     me.get_received()
     A.socketio.emit('probe_room_a', {}, room=a)
     out['still_hears_A'] = any(e['name'] == 'probe_room_a' for e in me.get_received())
+    # a player who folded in an unsettled hand at E1 joins E2: E1's player object must not be taken over
+    (four, _), (five, _) = client('OneFour'), client('OneFive')
+    e1, e2 = create(four, 'E1'), create(five, 'E2')
+    with contextlib.redirect_stdout(io.StringIO()):
+        me.emit('join_table', {'table_id': e1})
+    me.get_received()
+    t1 = A.tables[e1]
+    p1 = t1.get_player(me_id)
+    t1.game_stage = A.GameStage.FLOP
+    p1.status = A.PlayerStatus.FOLDED
+    p1.chips = 1500
+    with contextlib.redirect_stdout(io.StringIO()):
+        me.emit('join_table', {'table_id': e2})
+    out['join_e2'] = any(e['name'] == 'table_joined' and e['args'][0].get('success') for e in me.get_received())
+    p2 = A.tables[e2].get_player(me_id)
+    out['e1_object_still_folded'] = p1.status == A.PlayerStatus.FOLDED
+    out['e2_separate_object'] = p2 is not None and p2 is not p1
+    out['e2_chips'] = p2.chips if p2 else None
     print('RESULT ' + json.dumps(out), flush=True)
     os._exit(0)
 ''')
@@ -106,4 +125,5 @@ def test_one_table_at_a_time(tmp_path):
                    'bad_create': False, 'join_full': False, 'join_db_full': False,
                    'still_at_A_after_failures': True,
                    'create_after_abandon': True, 'left_A_automatically': True, 'seated_at_D': True,
-                   'still_hears_A': False}, out
+                   'still_hears_A': False, 'join_e2': True, 'e1_object_still_folded': True,
+                   'e2_separate_object': True, 'e2_chips': 1000}, out

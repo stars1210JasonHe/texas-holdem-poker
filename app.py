@@ -220,7 +220,11 @@ def leave_other_table(player_id: str, table_id: Optional[str] = None) -> None:
     """Free an abandoned seat at any table other than table_id (call once the player is seated at table_id)."""
     other = seated_elsewhere(player_id, table_id)
     if other is not None:
-        depart_table(other.id, player_id)
+        try:
+            depart_table(other.id, player_id)
+        except Exception as e:   # the new seat already exists: report, do not fail the create/join
+            print(f"❌ 离开原房间失败: {e}")
+            traceback.print_exc()
 
 
 def mark_offline_humans(table) -> None:
@@ -1474,20 +1478,16 @@ def handle_join_table(data):
         player_id = player_sessions[session_id]['player_id']
         nickname = player_sessions[session_id]['nickname']
         
-        # 动态获取或创建玩家对象
-        player = players.get(player_id)
-        if not player:
-            # 从数据库获取玩家信息
-            player_data = db.get_user(player_id)
-            if not player_data:
-                emit('error', {'message': '玩家数据不存在'})
-                return
-            # 创建玩家对象 - 使用表格的初始筹码设置
-            player = Player(player_id, nickname, table.initial_chips)
-            players[player_id] = player
-            print(f"动态创建玩家对象: {nickname} (ID: {player_id})")
-            # 将 has_helper 字段加入 player_sessions
-            player_sessions[session_id]['has_helper'] = player_data.get('has_helper', 0)
+        # A fresh Player object for this table (as create_table does). Reusing one object across tables let a
+        # second table overwrite status, bets and cards that the first table's unsettled hand still reads, and
+        # carried chips over although the database seats the player with this table's initial_chips.
+        player_data = db.get_user(player_id)
+        if not player_data:
+            emit('error', {'message': '玩家数据不存在'})
+            return
+        player = Player(player_id, nickname, table.initial_chips)
+        players[player_id] = player
+        player_sessions[session_id]['has_helper'] = player_data.get('has_helper', 0)
         
         # 检查玩家是否已在房间中（重连情况）
         db_players = db.get_table_players(table_id)

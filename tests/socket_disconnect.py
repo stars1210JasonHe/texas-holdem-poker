@@ -115,15 +115,26 @@ def allin_removal_waits_for_hand():
     with contextlib.redirect_stdout(io.StringIO()):
         b.emit('join_table', {'table_id': tid})
         a.emit('start_hand')
-    for _ in range(500):
+    # A goes all-in through a real action, then B is left to answer it and never does. (Setting the all-in by hand
+    # used to flake: when the bot had folded, the engine's next check ran the board out without B acting.)
+    a_done = False
+    for _ in range(1000):
         _real_sleep(0.02)
         a.get_received(); b.get_received()
         cur = t.get_current_player()
-        if t.hand_in_progress() and cur is not None and cur.id == idb:
-            break
+        if not t.hand_in_progress() or cur is None:
+            continue
+        with contextlib.redirect_stdout(io.StringIO()):
+            if not a_done and cur.id == ida:
+                a.emit('player_action', {'action': 'all_in', 'amount': 0})
+                a_done = True
+            elif not a_done and cur.id == idb:
+                b.emit('player_action', {'action': 'call' if t.current_bet > cur.current_bet else 'check',
+                                         'amount': 0})
+            elif a_done and cur.id == idb and t.get_player(ida).status == PlayerStatus.ALL_IN:
+                break
     else:
         return {'setup_failed': True, 'stage': t.game_stage.value}
-    allin(t.get_player(ida), t)
     GRACE = 0.3
     with contextlib.redirect_stdout(io.StringIO()):
         a.disconnect()
