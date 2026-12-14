@@ -171,6 +171,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/js/hand_analysis.js"></script>
 <script>
     let tableId = '{{ table_id }}';
     let currentTableState = null;
@@ -191,103 +192,7 @@
         return {2:'2',3:'3',4:'4',5:'5',6:'6',7:'7',8:'8',9:'9',10:'10',11:'J',12:'Q',13:'K',14:'A'}[v] || String(v);
     }
 
-    // 评估任意张数牌的最好牌型（对应 Python _evaluate_cards）
-    function evaluateAny(cards) {
-        if (cards.length === 0) return { rank: 1, kickers: [] };
-        const ranks = cards.map(c => c.value);
-        const suits = cards.map(c => c.suit);
-        const rankCounts = {};
-        ranks.forEach(r => { rankCounts[r] = (rankCounts[r] || 0) + 1; });
-        const sortedRanks = [...ranks].sort((a, b) => b - a);
-        const uniqueRanks = [...new Set(ranks)].sort((a, b) => b - a);
-        const isFlush = new Set(suits).size === 1 && cards.length === 5;
-        const st = isStraightRanks(uniqueRanks);
-
-        const pairs = [], threes = [], fours = [];
-        Object.keys(rankCounts).forEach(r => {
-            const rank = parseInt(r), count = rankCounts[r];
-            if (count === 2) pairs.push(rank);
-            else if (count === 3) threes.push(rank);
-            else if (count === 4) fours.push(rank);
-        });
-        pairs.sort((a, b) => b - a);
-        threes.sort((a, b) => b - a);
-        fours.sort((a, b) => b - a);
-
-        if (st.is && isFlush) {
-            return st.high === 14 ? { rank: 10, kickers: [14] } : { rank: 9, kickers: [st.high] };
-        }
-        if (fours.length) {
-            const kicker = uniqueRanks.find(r => !fours.includes(r)) || 0;
-            return { rank: 8, kickers: [fours[0], kicker] };
-        }
-        if (threes.length && pairs.length) {
-            return { rank: 7, kickers: [threes[0], pairs[0]] };
-        }
-        if (isFlush) {
-            return { rank: 6, kickers: sortedRanks.slice(0, 5) };
-        }
-        if (st.is) {
-            return { rank: 5, kickers: [st.high] };
-        }
-        if (threes.length) {
-            const kickers = uniqueRanks.filter(r => !threes.includes(r)).slice(0, 2);
-            return { rank: 4, kickers: [threes[0], ...kickers] };
-        }
-        if (pairs.length >= 2) {
-            const kickers = uniqueRanks.filter(r => !pairs.includes(r)).slice(0, 1);
-            return { rank: 3, kickers: [...pairs.slice(0, 2), ...kickers] };
-        }
-        if (pairs.length === 1) {
-            const kickers = uniqueRanks.filter(r => !pairs.includes(r)).slice(0, 3);
-            return { rank: 2, kickers: [pairs[0], ...kickers] };
-        }
-        return { rank: 1, kickers: sortedRanks.slice(0, 5) };
-    }
-
-    // 检查顺子（uniqueRanks 已降序）
-    function isStraightRanks(uniqueRanks) {
-        if (uniqueRanks.length < 5) return { is: false, high: 0 };
-        for (let i = 0; i <= uniqueRanks.length - 5; i++) {
-            if (uniqueRanks[i] - uniqueRanks[i + 4] === 4) return { is: true, high: uniqueRanks[i] };
-        }
-        const s = new Set(uniqueRanks);
-        if (s.has(14) && s.has(2) && s.has(3) && s.has(4) && s.has(5)) return { is: true, high: 5 };
-        return { is: false, high: 0 };
-    }
-
-    // 7张（或任意张）牌中选最好5张（对应 Python evaluate_hand）
-    function evaluateHand(cards) {
-        if (cards.length < 5) return evaluateAny(cards);
-        let best = { rank: 0, kickers: [] };
-        const n = cards.length;
-        for (let i = 0; i < n - 4; i++)
-            for (let j = i + 1; j < n - 3; j++)
-                for (let k = j + 1; k < n - 2; k++)
-                    for (let l = k + 1; l < n - 1; l++)
-                        for (let m = l + 1; m < n; m++) {
-                            const h = evaluateAny([cards[i], cards[j], cards[k], cards[l], cards[m]]);
-                            if (h.rank > best.rank || (h.rank === best.rank && kickersCompare(h.kickers, best.kickers) > 0)) {
-                                best = h;
-                            }
-                        }
-        return best;
-    }
-
-    // kickers 逐位比较
-    function kickersCompare(a, b) {
-        for (let i = 0; i < Math.max(a.length, b.length); i++) {
-            const x = a[i] || 0, y = b[i] || 0;
-            if (x !== y) return x > y ? 1 : -1;
-        }
-        return 0;
-    }
-
-    // 两手牌比较：1/0/-1
-    function compareHands(h1, h2) {
-        if (h1.rank !== h2.rank) return h1.rank > h2.rank ? 1 : -1;
-        return kickersCompare(h1.kickers, h2.kickers);
-    }
+    // 牌型评估与对手枚举在 static/js/hand_analysis.js（HandAnalysis.analyze），按本桌玩法计算
 
     // 牌型中文描述（对应 Python hand_to_string）
     function handToString(hand) {
@@ -337,15 +242,6 @@
             return;
         }
 
-        // 本面板的评估器与牌堆是德州扑克的（52 张、葫芦 > 同花），其他玩法下会给出错误结论，故关闭
-        if (tableVariant().name !== 'nlhe') {
-            if (boardBestEl) boardBestEl.innerHTML = '<span class="text-gray-500">🃏 ' + I18N.t('牌型分析暂只支持德州扑克') + '</span>';
-            if (myStrengthEl) myStrengthEl.innerHTML = '';
-            if (oppDistEl) oppDistEl.innerHTML = '';
-            if (metaEl) metaEl.textContent = '';
-            return;
-        }
-
         const board = currentTableState.community_cards || [];
         const stage = currentTableState.game_stage || '';
         if (board.length < 3 || ['waiting', 'pre_flop', 'finished'].includes(stage)) {
@@ -361,37 +257,15 @@
         setTimeout(() => {
             const t0 = performance.now();
 
-            // 1. 公共牌当前最佳组合
-            const boardBest = evaluateHand(board);
-            let html = `<span class="text-gray-400">${I18N.t('公共牌最佳:')}</span> <span class="text-yellow-400 font-semibold">${handToString(boardBest)}</span>`;
-
-            // 2. 构建剩余牌组（排除公共牌和我的底牌）
-            const seen = new Set();
-            board.forEach(c => seen.add(c.suit + '|' + c.value));
-            const myCards = (myHoleCards && myHoleCards.length === tableVariant().hole_cards) ? myHoleCards : null;
-            if (myCards) myCards.forEach(c => seen.add(c.suit + '|' + c.value));
-            const deck = [];
-            ['♠', '♥', '♦', '♣'].forEach(s => {
-                for (let v = 2; v <= 14; v++) {
-                    if (!seen.has(s + '|' + v)) deck.push({ suit: s, value: v });
-                }
-            });
-
-            // 3. 枚举对手任意两张剩余牌，统计牌型分布 + 我的胜率
-            const dist = {};
-            let total = 0, wins = 0, ties = 0;
-            const myBest = myCards ? evaluateHand([...myCards, ...board]) : null;
-            for (let i = 0; i < deck.length; i++) {
-                for (let j = i + 1; j < deck.length; j++) {
-                    const oppHand = evaluateHand([deck[i], deck[j], ...board]);
-                    dist[oppHand.rank] = (dist[oppHand.rank] || 0) + 1;
-                    total++;
-                    if (myBest) {
-                        const cmp = compareHands(myBest, oppHand);
-                        if (cmp > 0) wins++;
-                        else if (cmp === 0) ties++;
-                    }
-                }
+            // 1~3. 按本桌玩法（牌堆、牌型顺序、奥马哈 2+3 规则）枚举对手所有可能底牌：
+            //      公共牌最佳组合、我的牌型与胜率、对手牌型分布（static/js/hand_analysis.js）
+            const variant = tableVariant();
+            const myCards = (myHoleCards && myHoleCards.length === variant.hole_cards) ? myHoleCards : null;
+            const { boardBest, myBest, wins, ties, total, dist } = HandAnalysis.analyze(variant, myCards, board);
+            if (boardBestEl) {
+                boardBestEl.innerHTML = boardBest
+                    ? `<span class="text-gray-400">${I18N.t('公共牌最佳:')}</span> <span class="text-yellow-400 font-semibold">${handToString(boardBest)}</span>`
+                    : `<span class="text-gray-400">${I18N.t('奥马哈：必须用 2 张底牌 + 3 张公共牌')}</span>`;
             }
 
             // 4. 渲染：我的牌型与胜率

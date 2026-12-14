@@ -1,0 +1,6 @@
+nlhe           advanced vs intermediate  -1005.4 bb/100  95% CI [-1105.0, -905.8]  (4000 hands, sd/deal 45.5 bb, unfinished 0, chip errors 0, cpu 871s)
+nlhe           advanced vs beginner       +118.6 bb/100  95% CI [+79.6, +157.7]  (4000 hands, sd/deal 17.8 bb, unfinished 0, chip errors 0, cpu 178s)
+short_deck     advanced vs intermediate   -594.5 bb/100  95% CI [-692.0, -497.0]  (4000 hands, sd/deal 44.5 bb, unfinished 0, chip errors 0, cpu 695s)
+short_deck     advanced vs beginner       +120.0 bb/100  95% CI [+74.1, +165.9]  (4000 hands, sd/deal 21.0 bb, unfinished 0, chip errors 0, cpu 113s)
+plo            advanced vs intermediate   -939.3 bb/100  95% CI [-1032.2, -846.3]  (4000 hands, sd/deal 42.4 bb, unfinished 0, chip errors 0, cpu 1408s)
+plo            advanced vs beginner       +122.8 bb/100  95% CI [+84.4, +161.2]  (4000 hands, sd/deal 17.5 bb, unfinished 0, chip errors 0, cpu 514s)

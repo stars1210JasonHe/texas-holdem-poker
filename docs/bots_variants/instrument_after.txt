@@ -1,0 +1,46 @@
+# instrument_bot_decisions.py, AFTER (commit 4dd4c62), 400 hands per variant, seed 20261214
+== nlhe: 400 hands, 1761 player-hands | VPIP 32.4% | WTSD 31.6% | hand showdown rate 27.5% | hands with a bet/raise 80.8%
+  decisions 3530, probe errors 0
+  strength percentiles (p10 p25 p50 p75 p90) and actions (not facing: check/bet ; facing: fold/call/raise)
+  beginner     pre_flop n=  339  str 0.12 0.23 0.36 0.47 0.57  | open n=  47 bet  2.1%  | facing n= 292 fold 50.3% call 46.6% raise  3.1%
+  beginner     flop     n=  194  str 0.10 0.10 0.10 0.20 0.20  | open n= 130 bet  0.0%  | facing n=  64 fold 84.4% call 15.6% raise  0.0%
+  beginner     turn     n=  127  str 0.10 0.10 0.20 0.20 0.30  | open n=  89 bet  0.0%  | facing n=  38 fold 52.6% call 47.4% raise  0.0%
+  beginner     river    n=  100  str 0.10 0.20 0.20 0.30 0.40  | open n=  74 bet  0.0%  | facing n=  26 fold 76.9% call 19.2% raise  3.8%
+  intermediate pre_flop n=  220  str 0.37 0.43 0.49 0.57 0.62  | open n=  40 bet  2.5%  | facing n= 180 fold 67.2% call 31.1% raise  1.7%
+  intermediate flop     n=  105  str 0.16 0.30 0.41 0.56 0.79  | open n=  82 bet 23.2%  | facing n=  23 fold 52.2% call 47.8% raise  0.0%
+  intermediate turn     n=   82  str 0.13 0.29 0.38 0.52 0.68  | open n=  56 bet 21.4%  | facing n=  26 fold 19.2% call 65.4% raise 15.4%
+  intermediate river    n=   56  str 0.11 0.23 0.37 0.52 0.73  | open n=  48 bet 22.9%  | facing n=   8 fold 62.5% call 37.5% raise  0.0%
+  advanced     pre_flop n=  510  str 0.37 0.43 0.50 0.57 0.63  | open n=  65 bet  7.7%  | facing n= 445 fold 67.0% call 16.6% raise 16.4%
+  advanced     flop     n=  203  str 0.23 0.35 0.44 0.62 0.79  | open n= 147 bet 38.8%  | facing n=  56 fold 48.2% call 50.0% raise  1.8%
+  advanced     turn     n=  128  str 0.26 0.33 0.48 0.63 0.76  | open n=  91 bet 46.2%  | facing n=  37 fold 43.2% call 51.4% raise  5.4%
+  advanced     river    n=   88  str 0.14 0.33 0.50 0.76 0.91  | open n=  63 bet 38.1%  | facing n=  25 fold 52.0% call 40.0% raise  8.0%
+== short_deck: 400 hands, 1665 player-hands | VPIP 43.3% | WTSD 40.7% | hand showdown rate 39.8% | hands with a bet/raise 76.0%
+  decisions 4030, probe errors 0
+  strength percentiles (p10 p25 p50 p75 p90) and actions (not facing: check/bet ; facing: fold/call/raise)
+  beginner     pre_flop n=  368  str 0.20 0.26 0.37 0.47 0.52  | open n=  55 bet  1.8%  | facing n= 313 fold 33.5% call 61.7% raise  4.8%
+  beginner     flop     n=  247  str 0.10 0.10 0.20 0.20 0.30  | open n= 191 bet  0.0%  | facing n=  56 fold 78.6% call 21.4% raise  0.0%
+  beginner     turn     n=  197  str 0.10 0.20 0.20 0.30 0.40  | open n= 154 bet  0.0%  | facing n=  43 fold 53.5% call 46.5% raise  0.0%
+  beginner     river    n=  166  str 0.20 0.30 0.30 0.40 0.60  | open n= 122 bet  0.8%  | facing n=  44 fold 50.0% call 50.0% raise  0.0%
+  intermediate pre_flop n=  264  str 0.39 0.43 0.50 0.56 0.59  | open n=  39 bet  5.1%  | facing n= 225 fold 41.8% call 52.4% raise  5.8%
+  intermediate flop     n=  160  str 0.17 0.25 0.36 0.48 0.63  | open n= 118 bet 16.9%  | facing n=  42 fold 31.0% call 59.5% raise  9.5%
+  intermediate turn     n=  132  str 0.11 0.21 0.36 0.52 0.70  | open n=  92 bet 19.6%  | facing n=  40 fold 27.5% call 50.0% raise 22.5%
+  intermediate river    n=   94  str 0.02 0.10 0.32 0.59 0.81  | open n=  72 bet 26.4%  | facing n=  22 fold 63.6% call 27.3% raise  9.1%
+  advanced     pre_flop n=  434  str 0.40 0.44 0.50 0.56 0.58  | open n=  85 bet 31.8%  | facing n= 349 fold 72.2% call 14.9% raise 12.9%
+  advanced     flop     n=  160  str 0.25 0.32 0.44 0.58 0.70  | open n= 120 bet 40.8%  | facing n=  40 fold 67.5% call 30.0% raise  2.5%
+  advanced     turn     n=  102  str 0.19 0.32 0.39 0.55 0.75  | open n=  80 bet 30.0%  | facing n=  22 fold 63.6% call 27.3% raise  9.1%
+  advanced     river    n=   69  str 0.06 0.20 0.37 0.72 0.86  | open n=  59 bet 39.0%  | facing n=  10 fold 70.0% call 20.0% raise 10.0%
+== plo: 400 hands, 1943 player-hands | VPIP 29.2% | WTSD 52.2% | hand showdown rate 44.2% | hands with a bet/raise 69.0%
+  decisions 3797, probe errors 0
+  strength percentiles (p10 p25 p50 p75 p90) and actions (not facing: check/bet ; facing: fold/call/raise)
+  beginner     pre_flop n=  566  str 0.22 0.29 0.36 0.43 0.50  | open n=  65 bet  0.0%  | facing n= 501 fold 52.7% call 44.9% raise  2.4%
+  beginner     flop     n=  301  str 0.10 0.20 0.20 0.30 0.30  | open n= 232 bet  0.0%  | facing n=  69 fold 92.8% call  7.2% raise  0.0%
+  beginner     turn     n=  215  str 0.20 0.20 0.20 0.30 0.50  | open n= 171 bet  0.0%  | facing n=  44 fold 75.0% call 22.7% raise  2.3%
+  beginner     river    n=  175  str 0.20 0.20 0.30 0.40 0.60  | open n= 145 bet  0.0%  | facing n=  30 fold 83.3% call 16.7% raise  0.0%
+  intermediate pre_flop n=  417  str 0.43 0.46 0.49 0.53 0.59  | open n=  52 bet  0.0%  | facing n= 365 fold 72.3% call 24.9% raise  2.7%
+  intermediate flop     n=  159  str 0.18 0.29 0.44 0.58 0.70  | open n= 130 bet 26.9%  | facing n=  29 fold 34.5% call 58.6% raise  6.9%
+  intermediate turn     n=  122  str 0.16 0.24 0.40 0.62 0.77  | open n=  98 bet 32.7%  | facing n=  24 fold 41.7% call 50.0% raise  8.3%
+  intermediate river    n=   92  str 0.05 0.15 0.41 0.69 0.94  | open n=  75 bet 33.3%  | facing n=  17 fold 52.9% call 29.4% raise 17.6%
+  advanced     pre_flop n=  594  str 0.42 0.46 0.50 0.54 0.57  | open n=  85 bet  5.9%  | facing n= 509 fold 67.0% call 15.1% raise 17.9%
+  advanced     flop     n=  218  str 0.22 0.33 0.46 0.60 0.71  | open n= 182 bet 37.9%  | facing n=  36 fold 38.9% call 52.8% raise  8.3%
+  advanced     turn     n=  154  str 0.14 0.28 0.41 0.59 0.76  | open n= 125 bet 26.4%  | facing n=  29 fold 24.1% call 69.0% raise  6.9%
+  advanced     river    n=  122  str 0.03 0.13 0.38 0.68 0.85  | open n=  94 bet 25.5%  | facing n=  28 fold 39.3% call 50.0% raise 10.7%

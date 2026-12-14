@@ -11,6 +11,7 @@ from .card import Card, Suit, Rank
 from .hand_evaluator import HandEvaluator, HandRank
 from .equity import equity_vs_random, equity_vs_known, preflop_equity
 from .variant import Variant
+from . import bot_thresholds
 import itertools
 import math
 
@@ -153,19 +154,21 @@ class Bot(Player):
             hand_strength = evaluator.strength(hand_rank) / 10.0
         else:
             hand_strength = self._evaluate_preflop_hand()
+        # 阈值按玩法与街取（poker_engine/bot_thresholds.json；德州扑克即原来的常数）
+        t = self._thresholds('beginner', community_cards, game_state)
         
         call_amount = current_bet - self.current_bet
         
         # 无需跟注的情况
         if call_amount == 0:
-            if hand_strength > 0.7:  # 强牌才下注（新手下注尺度小：最小下注）
+            if hand_strength > t['bet_strength']:  # 强牌才下注（新手下注尺度小：最小下注）
                 return self._bet(game_state, big_blind)
             else:
                 return PlayerAction.CHECK, 0
         
         # 需要跟注的情况
         if call_amount > self.chips:
-            if hand_strength > 0.8:  # 只有非常强的牌才全下
+            if hand_strength > t['allin_strength']:  # 只有非常强的牌才全下
                 return PlayerAction.ALL_IN, self.chips
             else:
                 return PlayerAction.FOLD, 0
@@ -176,25 +179,25 @@ class Bot(Player):
         pot_odds = call_amount / (pot_size + call_amount) if (pot_size + call_amount) > 0 else 1
         
         # 更宽松的弃牌阈值，避免过度弃牌
-        if hand_strength < 0.15:  # 只有最垃圾的牌才弃牌
+        if hand_strength < t['fold_below']:  # 只有最垃圾的牌才弃牌
             return PlayerAction.FOLD, 0
-        elif hand_strength < 0.35:
+        elif hand_strength < t['marginal_below']:
             # 边际牌：考虑底池赔率和随机性
-            if pot_odds > 0.3:  # 底池赔率好的时候弃牌
+            if pot_odds > t['marginal_fold_pot_odds']:  # 底池赔率好的时候弃牌
                 return PlayerAction.FOLD, 0
-            elif random.random() < 0.7:  # 70% 跟注
+            elif random.random() < t['marginal_call_prob']:  # 70% 跟注
                 return PlayerAction.CALL, call_amount
             else:
                 return PlayerAction.FOLD, 0
-        elif hand_strength < 0.6:
+        elif hand_strength < t['medium_below']:
             # 中等牌：基本跟注
-            if random.random() < 0.85:  # 85% 跟注
+            if random.random() < t['medium_call_prob']:  # 85% 跟注
                 return PlayerAction.CALL, call_amount
             else:
                 return PlayerAction.FOLD, 0
         else:
             # 强牌：跟注或加注
-            if random.random() < 0.4:  # 40% 最小加注
+            if random.random() < t['strong_raise_prob']:  # 40% 最小加注
                 return self._raise(game_state, 0)
             else:
                 return PlayerAction.CALL, call_amount
@@ -215,42 +218,45 @@ class Bot(Player):
         position = game_state.get('position', 'middle')
         call_amount = game_state.get('to_call', max(0, game_state.get('current_bet', 0) - self.current_bet))
 
+        t = self._thresholds('intermediate', community_cards, game_state)
         if len(community_cards) >= 3:
-            equity = self._improved_monte_carlo(community_cards, num_opponents, 1000)
+            equity = self._improved_monte_carlo(community_cards, num_opponents, t['mc_iterations'])
             strength = equity
         else:
             equity = self._preflop_win_rate(num_opponents)
             strength = preflop_equity(self.hole_cards, 1, self.variant)
 
         # 位置调整：后位信息更多，可以打得更宽一些
-        position_bonus = {'early': -0.03, 'middle': 0, 'late': 0.03}.get(position, 0)
+        position_bonus = {'early': t['position_bonus_early'], 'middle': 0,
+                          'late': t['position_bonus_late']}.get(position, 0)
         strength = max(0.0, min(1.0, strength + position_bonus))
 
         # 无需跟注
         if call_amount == 0:
-            if strength > 0.65:
+            if strength > t['value_bet']:
                 # 价值下注
-                return self._bet(game_state, self._calculate_bet_size(pot_size, strength, 'value'))
-            elif strength > 0.4 and len(community_cards) >= 3 and random.random() < 0.15:
+                return self._bet(game_state, self._calculate_bet_size(pot_size, strength, 'value', t))
+            elif strength > t['semibluff_min'] and len(community_cards) >= 3 and random.random() < t['semibluff_prob']:
                 # 小概率半诈唬
-                return self._bet(game_state, self._calculate_bet_size(pot_size, strength, 'bluff'))
+                return self._bet(game_state, self._calculate_bet_size(pot_size, strength, 'bluff', t))
             return PlayerAction.CHECK, 0
 
         pot_odds = call_amount / (pot_size + call_amount) if (pot_size + call_amount) > 0 else 1
 
         # 跟注即全下
         if call_amount >= self.chips:
-            return (PlayerAction.ALL_IN, self.chips) if equity > pot_odds * 1.1 else (PlayerAction.FOLD, 0)
+            return ((PlayerAction.ALL_IN, self.chips) if equity > pot_odds * t['allin_odds_factor']
+                    else (PlayerAction.FOLD, 0))
 
-        if equity > pot_odds + 0.05:
-            if strength > 0.75:
+        if equity > pot_odds + t['call_margin']:
+            if strength > t['big_raise']:
                 # 强牌大幅加注：加注幅度按跟注后的底池计算
-                return self._raise(game_state, self._calculate_bet_size(pot_size + call_amount, strength, 'value'))
-            if strength > 0.62 and random.random() < 0.4:
+                return self._raise(game_state, self._calculate_bet_size(pot_size + call_amount, strength, 'value', t))
+            if strength > t['min_raise'] and random.random() < t['min_raise_prob']:
                 # 较强的牌有时最小加注
                 return self._raise(game_state, 0)
             return PlayerAction.CALL, call_amount
-        if equity > pot_odds - 0.03 and random.random() < 0.3:
+        if equity > pot_odds - t['loose_call_margin'] and random.random() < t['loose_call_prob']:
             # 边际情况偶尔跟注，避免过于好读
             return PlayerAction.CALL, call_amount
         return PlayerAction.FOLD, 0
@@ -279,11 +285,13 @@ class Bot(Player):
         profiles = [self._opponent_profile(p.id) for p in opponents] or [self._opponent_profile(None)]
         avg_tightness = sum(pr['tightness'] for pr in profiles) / len(profiles)
 
+        t = self._thresholds('advanced', board, game_state)
         if preflop:
             strength = preflop_equity(self.hole_cards, 1, self.variant)
             equity = preflop_equity(self.hole_cards, num_opponents, self.variant)
         else:
-            equity = equity_vs_random(self.hole_cards, board, num_opponents, 1500, variant=self.variant)['equity']
+            equity = equity_vs_random(self.hole_cards, board, num_opponents, t['mc_iterations'],
+                                      variant=self.variant)['equity']
             strength = equity
 
         # 面对下注：下注者的范围比随机手牌强，按其风格折算胜率
@@ -294,26 +302,28 @@ class Bot(Player):
             equity *= max(0.6, min(1.0, factor))
 
         spr = self.chips / max(pot, big_blind)
-        margin = 0.03 + 0.05 * min(spr, 10) / 10  # 筹码越深，边缘跟注越谨慎
+        margin = t['margin_base'] + t['margin_depth'] * min(spr, 10) / 10  # 筹码越深，边缘跟注越谨慎
 
         # ---------- 无需跟注 ----------
         if call_amount == 0:
             if preflop:
                 # 翻牌前（大盲选择权或平跟的底池）：按位置的开池标准加注
-                open_threshold = {'early': 0.64, 'middle': 0.60, 'late': 0.56}.get(position, 0.60)
+                open_threshold = {'early': t['open_check_early'], 'middle': t['open_check_middle'],
+                                  'late': t['open_check_late']}.get(position, t['open_check_middle'])
                 if strength >= open_threshold:
                     return self._bet(game_state, max(pot, 2 * big_blind))
                 return PlayerAction.CHECK, 0
-            value_threshold = 0.55 if avg_tightness < 0.4 else 0.6  # 对跟注站可以更薄地价值下注
-            if equity >= 0.8:
+            # 对跟注站可以更薄地价值下注
+            value_threshold = t['value_loose'] if avg_tightness < t['loose_table_tightness'] else t['value']
+            if equity >= t['big_value']:
                 return self._bet(game_state, pot * 0.9)
             if equity >= value_threshold:
                 return self._bet(game_state, pot * (0.5 + (equity - value_threshold)))
-            if len(board) < 5 and 0.3 <= equity < value_threshold and num_opponents <= 2:
+            if len(board) < 5 and t['semibluff_min'] <= equity < value_threshold and num_opponents <= 2:
                 # 听牌/中等牌半诈唬：后位更积极
-                if random.random() < (0.3 if position == 'late' else 0.15):
+                if random.random() < (t['semibluff_prob_late'] if position == 'late' else t['semibluff_prob']):
                     return self._bet(game_state, pot * 0.5)
-            if len(board) == 5 and equity < 0.2 and num_opponents <= 2:
+            if len(board) == 5 and equity < t['river_bluff_max'] and num_opponents <= 2:
                 # 河牌诈唬：诈唬占下注范围的比例 b/(p+2b)，再乘以对手弃牌倾向
                 bet = pot * 0.66
                 if random.random() < avg_tightness * bet / (pot + 2 * bet):
@@ -327,10 +337,11 @@ class Bot(Player):
             return (PlayerAction.ALL_IN, self.chips) if equity > pot_odds else (PlayerAction.FOLD, 0)
 
         if preflop:
-            if strength >= 0.72:
+            if strength >= t['threebet']:
                 # QQ+、AK 等强牌再加注（约 3 倍）
                 return self._raise(game_state, pot + call_amount)
-            open_threshold = {'early': 0.62, 'middle': 0.58, 'late': 0.55}.get(position, 0.58)
+            open_threshold = {'early': t['open_facing_early'], 'middle': t['open_facing_middle'],
+                              'late': t['open_facing_late']}.get(position, t['open_facing_middle'])
             if call_amount <= big_blind and strength >= open_threshold:
                 # 无人加注的底池：按位置开池加注
                 return self._raise(game_state, pot + call_amount)
@@ -338,13 +349,14 @@ class Bot(Player):
                 return PlayerAction.CALL, call_amount
             return PlayerAction.FOLD, 0
 
-        if equity >= 0.75:
+        if equity >= t['raise_equity']:
             return self._raise(game_state, (pot + call_amount) * 0.75)
         if equity > pot_odds + margin:
             return PlayerAction.CALL, call_amount
-        if (len(board) >= 4 and num_opponents == 1 and position == 'late' and equity < 0.15
-                and self._opponent_profile(opponents[0].id if opponents else None)['aggression'] > 0.6
-                and random.random() < 0.05):
+        if (len(board) >= 4 and num_opponents == 1 and position == 'late' and equity < t['bluffraise_max']
+                and self._opponent_profile(opponents[0].id if opponents else None)['aggression']
+                > t['bluffraise_aggression']
+                and random.random() < t['bluffraise_prob']):
             # 对激进对手偶尔用空气牌加注反诈唬
             return self._raise(game_state, (pot + call_amount) * 0.75)
         return PlayerAction.FOLD, 0
@@ -356,7 +368,15 @@ class Bot(Player):
         """
         if len(self.hole_cards) != self.variant.hole_cards:
             return 0.0
-        return max(0.0, min(1.0, (preflop_equity(self.hole_cards, 1, self.variant) - 0.30) / 0.55))
+        t = bot_thresholds.View(self.variant.name, 'beginner', 'pre_flop', 1)
+        return max(0.0, min(1.0, (preflop_equity(self.hole_cards, 1, self.variant) - t['preflop_scale_lo'])
+                            / t['preflop_scale_span']))
+
+    def _thresholds(self, level: str, board: List[Card], game_state: Dict) -> 'bot_thresholds.View':
+        """本次决策的阈值：按玩法、街（由公共牌张数定）与对手人数从 poker_engine/bot_thresholds 取"""
+        street = {0: 'pre_flop', 3: 'flop', 4: 'turn', 5: 'river'}.get(len(board), 'pre_flop')
+        num_opponents = game_state.get('num_opponents', max(1, game_state.get('active_players', 2) - 1))
+        return bot_thresholds.View(self.variant.name, level, street, num_opponents)
 
     def _preflop_win_rate(self, num_opponents: int) -> float:
         """翻牌前对 num_opponents 名随机对手的真实胜率"""
@@ -371,13 +391,15 @@ class Bot(Player):
         return equity_vs_random(self.hole_cards, community_cards, num_opponents, simulations,
                                 variant=self.variant)['equity']
 
-    def _calculate_bet_size(self, pot_size: int, win_prob: float, bet_type: str) -> int:
-        """计算下注大小（中级机器人使用）"""
+    def _calculate_bet_size(self, pot_size: int, win_prob: float, bet_type: str, t=None) -> int:
+        """计算下注大小（中级机器人使用）；t：本次决策的阈值（见 _thresholds），缺省为德州扑克的数值"""
+        size_big = t['size_big'] if t is not None else 0.8
+        size_mid = t['size_mid'] if t is not None else 0.65
         if bet_type == 'value':
             # 价值下注：根据胜率调整大小
-            if win_prob > 0.8:
+            if win_prob > size_big:
                 return int(pot_size * 0.8)  # 强牌大注
-            elif win_prob > 0.65:
+            elif win_prob > size_mid:
                 return int(pot_size * 0.6)  # 中等牌中注
             else:
                 return int(pot_size * 0.4)  # 弱牌小注

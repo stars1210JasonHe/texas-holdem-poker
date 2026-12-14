@@ -52,7 +52,7 @@
         '按钮盲': 'Button blind',
         '按钮盲必须大于前注': 'Button blind must be larger than the ante',
         '前注/按钮盲:': 'Ante/button blind:',
-        '牌型分析暂只支持德州扑克': "Hand analysis is available for Texas Hold'em only",
+        '奥马哈：必须用 2 张底牌 + 3 张公共牌': 'Omaha: exactly 2 hole cards + 3 board cards',
         '底池限注奥马哈': 'Pot-Limit Omaha',
         '52张牌，4张底牌（2+3），底池限注': '52 cards, 4 hole cards (2 + 3), pot limit',
         '下满底池': 'Pot',
