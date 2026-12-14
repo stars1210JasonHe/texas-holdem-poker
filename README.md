@@ -161,10 +161,14 @@ python app.py
   - 锦标赛只用盲注结构，不能与“按比例下注”组合。
   - 输光即淘汰（不再发牌）；名次 = 淘汰顺序，最后剩下的人第 1 名。**同一手里多人出局：这手开始时筹码多的人名次靠前**；开始筹码相同则座位靠前者名次靠前（简化处理，正式比赛会并列）。
   - 人数减到 2 人时自动按单挑规则下盲注（引擎按在座人数判断）。
-  - 中途离桌（仍有筹码）的人在下一手结算时记为淘汰，筹码随人离开。
+  - 中途离桌（仍有筹码）即淘汰，筹码随人离开：两手之间离桌立即记录，牌局进行中离桌则在这手结算时记录。离桌后只剩一名有筹码的玩家时，锦标赛立即结束，此人第 1 名。
   - 奖金只是名义奖池的百分比，不涉及真钱：2 人参赛 100%；3 人及以上 50/30/20。
   - 结束后弹出最终排名（第 1、2、3…名）；“重新开始”开始新一场锦标赛。
-  - 已知限制：锦标赛设置只存在内存里，服务器重启后该房间变成普通牌桌。
+  - **服务器重启**：每手牌结算后，把各座位筹码和锦标赛状态写入数据库（检查点）。重启后房间仍是锦标赛，恢复到**最后一手结算完成时**的状态：
+    - 恢复：起始筹码、盲注表、每级手数；已打手数（因此当前级别和下一手的盲注不变）；参赛者、淘汰顺序（含出局手数）、冠军（若已结束）；每个座位的筹码和位置（已出局的人仍在座观战，机器人保留等级）；庄家位置（下一手按正常顺序轮转）。
+    - 不恢复：**重启时正在进行的那一手作废**——底牌、公共牌、底池、下注都丢弃，筹码回到上一手结束时，重新发的这一手手数和盲注与作废的那手相同。下一轮投票不恢复。真人玩家在重新进入房间前标记为断线，不发牌（不会被记为淘汰）。
+    - 普通牌桌的座位筹码也按同样的检查点保存，重启后不再回到初始筹码。
+    - 旧数据库自动迁移（`tables` 表增加 `tournament_state` 列），不需要删除。
 
 ### 🔧 高级配置
 
@@ -340,10 +344,14 @@ Chosen when creating a room:
   - Tournaments use the blinds structure only; they cannot be combined with the proportional ("ante") mode.
   - A player with 0 chips is eliminated (no longer dealt in); finishing order = bust order, the last player left is 1st. **Several players busting in the same hand: whoever started that hand with more chips finishes higher**; equal starting stacks: the earlier seat finishes higher (a simplification; real tournaments would tie them).
   - When two players remain, heads-up blind rules apply automatically (the engine decides by the number of seated players).
-  - A player who leaves the table while holding chips is recorded as eliminated when the next hand is settled (the chips leave with them).
+  - A player who leaves the table while holding chips is eliminated (the chips leave with them): at once if they leave between hands, when the hand is settled if they leave during a hand. If that leaves one player with chips, the tournament ends at once with that player 1st.
   - Payouts are percentages of a notional prize pool, no money moves: 2 entrants 100%; 3 or more 50/30/20.
   - Final standings (1st, 2nd, 3rd, ...) are shown when it ends; "Play Again" starts a new tournament.
-  - Known limitation: tournament settings live in memory only; after a server restart the room becomes a normal table.
+  - **Server restarts**: after every settled hand the seats' chips and the tournament state are written to the database (a checkpoint). After a restart the room is still a tournament, restored to the state **at the end of the last settled hand**:
+    - Restored: starting stack, blind schedule, hands per level; hands played (so the current level and the next hand's blinds are unchanged); entrants, finishing order (with the hand each player busted), the winner if it had finished; every seat's chips and position (busted players stay seated as observers, bots keep their level); the dealer button (the next hand moves it on as usual).
+    - Not restored: **the hand in progress at the restart is void** — hole cards, board, pot and bets are dropped, chips go back to the end of the previous hand, and the re-dealt hand has the same hand number and blinds. Next-round votes are not restored. Human players count as disconnected until they rejoin the room: not dealt in, and not eliminated.
+    - Cash tables' seat chips are checkpointed the same way, so they no longer reset to the initial stack after a restart.
+    - An existing database is migrated in place (a `tournament_state` column is added to `tables`); there is no need to delete it.
 
 ### 🔧 Advanced Configuration
 

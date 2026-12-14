@@ -6,6 +6,27 @@ This file records the changes made in this fork relative to the upstream reposit
 
 ---
 
+## 2026-12-14 — 锦标赛重启恢复 / Tournaments survive a server restart
+
+### 新增 / Added
+- **锦标赛在服务器重启后仍是锦标赛**：每手牌结算后，把各座位筹码与锦标赛状态（`Tournament.to_state()` + 庄家位置）在同一个事务里写入数据库；重启后从大厅列表或进入房间重新加载时恢复盲注表、每级手数、已打手数（当前级别）、参赛者、淘汰顺序、冠军、座位筹码与庄家。重启时正在进行的那一手作废（筹码回到上一手结束时）。详见 README「服务器重启」。
+  **Tournaments survive a server restart**: after every settled hand the seats' chips and the tournament state (`Tournament.to_state()` + the dealer) are written in one transaction; a reloaded room (lobby list or joining) gets back its schedule, hands per level, hands played (current level), entrants, finishing order, winner, seat chips and dealer. The hand in progress at the restart is void (chips go back to the end of the previous hand). See README "Server restarts".
+- 数据库迁移：`tables` 表增加 `tournament_state` 列，旧库在启动时自动加列，不需要删除。 Database migration: a `tournament_state` column is added to `tables` in place.
+- 普通牌桌的座位筹码也按同一检查点保存（此前 `table_players.chips` 从不更新，重启后筹码回到初始值）。 Cash tables' seat chips are checkpointed too (`table_players.chips` used to be written only on join, so a restart reset every stack).
+
+### 修复 / Fixed
+- **离桌后只剩一名玩家时锦标赛不结束**：两手之间有人离桌（离开按钮或断线超时移除），立即记为淘汰；只剩一名有筹码的玩家时锦标赛结束（此人第 1 名）并发出 `game_over`。
+  **A tournament left with one player never finished**: a departure between hands (Leave button or the delayed removal after a disconnect) is now recorded at once; if one player with chips is left, the tournament ends with that player 1st and `game_over` is sent.
+- **牌局进行中有人离桌，牌局可能卡住**：离桌后不推进流程，只剩一人时这手牌是否结算取决于后台机器人处理是否碰巧再跑一次。现在离桌后立即推进流程（普通牌桌同样受益）。
+  **A hand could freeze when a player left mid-hand**: nothing drove the game flow after the departure, so whether a hand left with one player got settled depended on a background bot pass happening to run again. The flow is now driven right after the departure (cash tables too).
+
+### 测试 / Tests
+- `tests/test_tournament_restart.py`（+ `socket_restart.py`）：三个进程共用一个 SQLite 文件——打到升级且有人出局后在下一手中途退出，再分别经大厅列表和进入房间两条路径重新加载，核对锦标赛状态，并在重载后再打一手（盲注级别、发牌对象、庄家轮转、筹码守恒）。
+- `tests/test_tournament_leave.py`（+ `socket_leave.py`）：两名真人、一人离开/断线 → 结束；有机器人时只剩两人 → 不结束；牌局中离开 → 结算并结束。
+- `tests/test_db_migration.py`：旧结构数据库（无 `variant`、以及 3b3cc50 的有 `variant` 无 `tournament_state`）原地迁移，数据不变。
+- `tests/test_tournament_state.py`：`to_state`/`from_state` 往返，以及损坏状态被拒绝。
+- `tests/test_game_over.py` 固定随机种子（此前偶尔 30 手内分不出胜负）。 Seeded (it occasionally hit its 30-hand limit).
+
 ## 2026-12-14 (stars1210JasonHe, merged back from the fork)
 
 The fork's changes above are merged into the original repository (a real merge; every commit keeps its author).
