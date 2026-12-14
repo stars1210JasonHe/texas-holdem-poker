@@ -538,6 +538,10 @@ class Table:
             'num_opponents': max(1, len(contenders) - 1),
             'position': self._position_of(player),
             'variant': self.variant,
+            # 专家机器人识别翻牌前节点用：小盲额、下注模式、本手牌参与者（按座位顺序）
+            'small_blind': self.small_blind,
+            'game_mode': self.game_mode,
+            'hand_players': list(self._participants()),
             'all_players': self.players  # 德州扑克之神可以看到所有玩家的底牌
         }
     
@@ -674,7 +678,8 @@ class Table:
                     BotLevel.BEGINNER: 1.0,      # 初级 1秒
                     BotLevel.INTERMEDIATE: 1.0,  # 中级 1秒
                     BotLevel.ADVANCED: 1.0,      # 高级 1秒
-                    BotLevel.GOD: 1.0            # 神级 1秒
+                    BotLevel.GOD: 1.0,           # 神级 1秒
+                    BotLevel.EXPERT: 1.0         # 专家 1秒
                 }
                 
                 delay = thinking_delays.get(player.bot_level, 0.0)
