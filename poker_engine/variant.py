@@ -58,6 +58,15 @@ class Variant:
         raise ValueError(f'unknown variant kind {self.kind!r}')
 
     @property
+    def family(self) -> str:
+        """Game family (poker_engine/state_contract.py FAMILIES): which engine plays it and the client state shape.
+        Every variant defined today deals hole cards and a board, so all are Hold'em-family."""
+        from .state_contract import FAMILY_HOLDEM
+        if self.kind in (KIND_HOLDEM, KIND_SHORT_DECK, KIND_OMAHA):
+            return FAMILY_HOLDEM
+        raise ValueError(f'unknown variant kind {self.kind!r}')
+
+    @property
     def bot_eval(self) -> Callable:
         """Fast evaluator used by the bots' equity: int-encoded cards -> comparable tuple.
         Omaha has none (a 5..7-card evaluator would score hold'em hands): equity.py dispatches Omaha to the

@@ -16,6 +16,7 @@ from .hand_evaluator import HandEvaluator, HandRank
 from .equity import equity_vs_random
 from .variant import Variant, ANTE_BUTTON_BLIND, NO_LIMIT, POT_LIMIT
 from .pot_limit import pot_limit_bounds, pot_limit_max_raise_to, min_raise_to as pot_limit_min_raise_to
+from . import state_contract
 
 
 class GameStage(Enum):
@@ -75,6 +76,8 @@ class Table:
         self.last_raise_size = self.min_raise  # 本轮最近一次完整加注的幅度（最小加注 = 当前下注 + 该值）
         self.hand_players: List[Player] = []   # 本手牌发到牌的玩家（按座位顺序），用于行动顺序与边池结算
         self.dealer_id: Optional[str] = None
+        # players whose hole cards were shown at this hand's showdown (the client state reveals only these)
+        self.shown_ids: set = set()
 
         self.dealer_position = 0
         self.current_player_position = 0
@@ -182,6 +185,7 @@ class Table:
 
         # 重置游戏状态
         self.community_cards = []
+        self.shown_ids = set()
         self.pot = 0
         self.current_bet = 0
         self.last_raise_size = self.min_raise
@@ -943,8 +947,70 @@ class Table:
 
         return None
     
+    def legal_actions(self, player: Player) -> List[Dict]:
+        """
+        What the player to act may do now, in the client state contract's form (poker_engine/state_contract.py).
+        Mirrors _execute_action(strict=True) (tests/test_state_contract.py probes the engine to prove it):
+        - check when nothing is owed, otherwise call (amount = what is owed; fewer chips = an all-in call);
+        - bet (nobody has bet this street) or raise, as totals this street: min = the minimum bet / minimum
+          raise-to, or the whole stack when that is smaller (all-in for less); max = the whole stack, under pot
+          limit also capped at the pot limit. No raise when the player has acted and only faces an incomplete
+          all-in raise, or when the stack does not exceed a call (an all-in call is then the only way in);
+        - all_in with the total this street; under pot limit only when the stack is within the limit (above it the
+          engine turns "all in" into a raise to the limit, which the raise entry already offers).
+        """
+        if player.chips <= 0:
+            return [{'type': 'fold'}]
+        owe = max(0, self.current_bet - player.current_bet)
+        max_to = player.current_bet + player.chips
+        cap = self.pot_limit_cap(player) if self.is_pot_limit else None
+        actions = [{'type': 'fold'}, {'type': 'check'} if owe == 0 else {'type': 'call', 'amount': owe}]
+        if self.current_bet == 0:
+            kind, minimum, reopened = 'bet', self.min_bet(), True
+        else:
+            kind, minimum = 'raise', self.min_raise_to()
+            reopened = not (player.has_acted and 0 < owe < self.last_raise_size)
+        if reopened and max_to > self.current_bet:
+            actions.append({'type': kind, 'min': min(minimum, max_to),
+                            'max': max_to if cap is None else min(cap, max_to)})
+        if cap is None or max_to <= cap:
+            actions.append({'type': 'all_in', 'amount': max_to})
+        return actions
+
+    def client_state(self, viewer_id: Optional[str] = None, current_player: Optional[Player] = None) -> Dict:
+        """The versioned client state (poker_engine/state_contract.py) as seen by viewer_id (None = a spectator or a
+        room broadcast). Face-down cards are included only for the viewer's own seat and for the seats shown at
+        this hand's showdown. current_player: the player to act (None = nobody)."""
+        sc = state_contract
+        family = self.variant.family
+        viewer = viewer_id if any(p.id == viewer_id for p in self.players) else None
+        shown_ids = self.shown_ids if self.game_stage in (GameStage.SHOWDOWN, GameStage.FINISHED) else set()
+        seats = []
+        for p in self.players:
+            shown = p.id in shown_ids
+            seats.append(sc.seat_entry(
+                p.to_dict(include_hole_cards=False), seat=self.get_player_position(p.id), up_cards=[],
+                down_cards=sc.cards(p.hole_cards) if (p.id == viewer or shown) else None,
+                down_count=len(p.hole_cards) if p.status in (PlayerStatus.PLAYING, PlayerStatus.ALL_IN) else 0,
+                draw_count=None, shown=shown))
+        return {
+            'schema_version': sc.SCHEMA_VERSION,
+            'family': family,
+            'variant': self.variant.name,
+            'hand_number': self.hand_number,
+            'street': sc.street(family, self.game_stage.value),
+            'board': sc.cards(self.community_cards),
+            'pot': self.pot,
+            'current_bet': self.current_bet,
+            'to_act': current_player.id if current_player else None,
+            'legal_actions': self.legal_actions(current_player) if current_player else [],
+            'viewer': viewer,
+            'seats': seats,
+        }
+
     def get_table_state(self, player_id: Optional[str] = None) -> Dict:
-        """获取牌桌状态"""
+        """获取牌桌状态。'state' is the versioned client state (poker_engine/state_contract.py); the other keys are
+        the older shape, still sent for older clients."""
         current_player = self.get_current_player()
         return {
             'id': self.id,
@@ -975,7 +1041,8 @@ class Table:
             'game_over': (self.hand_number > 0 and self.game_stage in (GameStage.WAITING, GameStage.FINISHED)
                           and len([p for p in self.players if p.chips > 0]) < 2),
             'created_at': self.created_at,
-            'last_activity': self.last_activity
+            'last_activity': self.last_activity,
+            'state': self.client_state(player_id, current_player),
         }
     
     def is_betting_round_complete(self) -> bool:
@@ -1149,6 +1216,7 @@ class Table:
                         p.chips += share + (1 if i < extra else 0)
                     refunded = pot_before
             self.pot = 0
+            self.shown_ids = set()
             self.game_stage = GameStage.FINISHED
             return {
                 'winner': None, 'winners': [], 'pots': [], 'showdown_players': [],
@@ -1282,6 +1350,8 @@ class Table:
             showdown_info['tournament_eliminated'] = self.tournament.after_hand(self)
             showdown_info['tournament_finished'] = self.tournament.finished
 
+        # a real showdown shows every contender's cards (there is no mucking); a fold win shows none
+        self.shown_ids = {p.id for p in contenders} if showdown_info['is_showdown'] else set()
         self.game_stage = GameStage.FINISHED
         return showdown_info
 
