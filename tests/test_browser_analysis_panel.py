@@ -66,6 +66,16 @@ def _kill_tree(proc):
     proc.wait(timeout=10)
 
 
+def _assert_port_free(port):
+    """A server already listening here (e.g. left over from an earlier run) would answer instead of ours and the
+    test would check the wrong code: refuse to start."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(1)
+        assert s.connect_ex(('127.0.0.1', port)) != 0, f'port {port} already in use: a stale server would answer'
+
+
+
 def _panel_reading(page, variant, base):
     """Create a room, play until the panel has numbers on my turn after the flop; return the snapshot."""
     page.goto(base + '/')
@@ -133,6 +143,7 @@ def test_analysis_panel_in_short_deck_and_plo_rooms(tmp_path):
     env = dict(os.environ, POKER_ASYNC_MODE='threading', POKER_PORT=str(port), POKER_HOST='127.0.0.1',
                POKER_ALLOW_WERKZEUG='1', PYTHONUTF8='1', PYTHONIOENCODING='utf-8')
     env.pop('POKER_DEBUG', None)
+    _assert_port_free(port)
     log = open(tmp_path / 'server.log', 'w', encoding='utf-8')
     server = subprocess.Popen([sys.executable, os.path.join(REPO, 'app.py')], cwd=str(tmp_path), env=env,
                               stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
@@ -140,6 +151,7 @@ def test_analysis_panel_in_short_deck_and_plo_rooms(tmp_path):
     seen = {}
     try:
         assert _wait_http(base + '/'), 'server did not come up'
+        assert server.poll() is None, 'our server exited: the answer came from another process'
         with playwright.sync_playwright() as p:
             browser = p.chromium.launch(headless=True, args=['--mute-audio'])
             for variant in ('short_deck', 'plo'):
@@ -151,9 +163,13 @@ def test_analysis_panel_in_short_deck_and_plo_rooms(tmp_path):
             browser.close()
             browser = None
     finally:
-        if browser is not None:
-            browser.close()
-        _kill_tree(server)
+        try:
+            if browser is not None:
+                browser.close()
+        except Exception as e:   # e.g. 'Event loop is closed' after a failed assertion: still kill the server
+            print(f'browser.close failed: {e}')
+        finally:
+            _kill_tree(server)
         log.close()
     print('\npanel readings:', seen)
     assert set(seen) == {'short_deck', 'plo'}

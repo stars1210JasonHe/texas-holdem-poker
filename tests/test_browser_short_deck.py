@@ -47,6 +47,16 @@ def _kill_tree(proc):
     proc.wait(timeout=10)
 
 
+def _assert_port_free(port):
+    """A server already listening here (e.g. left over from an earlier run) would answer instead of ours and the
+    test would check the wrong code: refuse to start."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(1)
+        assert s.connect_ex(('127.0.0.1', port)) != 0, f'port {port} already in use: a stale server would answer'
+
+
+
 def _ranks(page, selector):
     """Rank symbols of the face-up cards rendered inside selector."""
     texts = page.eval_on_selector_all(f'{selector} > div', 'els => els.map(e => e.innerText)')
@@ -63,6 +73,7 @@ def test_short_deck_room_plays_a_hand_in_the_browser(tmp_path):
                POKER_ALLOW_WERKZEUG='1',   # the server's stdin is not a terminal here
                PYTHONUTF8='1', PYTHONIOENCODING='utf-8')
     env.pop('POKER_DEBUG', None)
+    _assert_port_free(PORT)
     log = open(tmp_path / 'server.log', 'w', encoding='utf-8')
     server = subprocess.Popen([sys.executable, os.path.join(REPO, 'app.py')], cwd=str(tmp_path), env=env,
                               stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
@@ -70,6 +81,7 @@ def test_short_deck_room_plays_a_hand_in_the_browser(tmp_path):
     seen_hole, seen_board = [], []
     try:
         assert _wait_http(BASE + '/'), 'server did not come up'
+        assert server.poll() is None, 'our server exited: the answer came from another process'
         with playwright.sync_playwright() as p:
             browser = p.chromium.launch(headless=True, args=['--mute-audio'])
             page = browser.new_page()
@@ -125,9 +137,13 @@ def test_short_deck_room_plays_a_hand_in_the_browser(tmp_path):
             browser.close()
             browser = None
     finally:
-        if browser is not None:
-            browser.close()
-        _kill_tree(server)
+        try:
+            if browser is not None:
+                browser.close()
+        except Exception as e:   # e.g. 'Event loop is closed' after a failed assertion: still kill the server
+            print(f'browser.close failed: {e}')
+        finally:
+            _kill_tree(server)
         log.close()
     print(f'\nhole ranks {seen_hole}, board ranks {seen_board}')
     assert not [r for r in seen_hole + seen_board if r in LOW], (seen_hole, seen_board)
