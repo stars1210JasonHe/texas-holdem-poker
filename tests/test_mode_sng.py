@@ -70,8 +70,10 @@ def no_sleep(monkeypatch):
     monkeypatch.setattr(time, 'sleep', lambda s: None)
 
 
-# seed 10: a hand where two players bust together (measured); seed 12: 9 heads-up hands at raised levels
-@pytest.mark.parametrize('seed,min_multi_bust', [(10, 1), (12, 0)])
+# Seeds chosen on the merged tree (after the 6b512da action-order fix): 35 = 1 same-hand double bust and 3
+# heads-up hands at raised levels; 12 = 16 heads-up hands. Same-hand busts are rare in bot play and depend on
+# the seed, so the deterministic case is test_double_bust_through_real_settlement; here they are only counted.
+@pytest.mark.parametrize('seed,min_multi_bust', [(35, 0), (12, 0)])
 def test_full_sng_six_bots(no_sleep, seed, min_multi_bust):
     random.seed(seed)
     levels = [BotLevel.BEGINNER, BotLevel.INTERMEDIATE, BotLevel.ADVANCED]
@@ -100,7 +102,8 @@ def test_full_sng_six_bots(no_sleep, seed, min_multi_bust):
             hu_hands += 1
             dealer = next(p for p in bots if p.is_dealer)
             assert dealer is sb_p, 'heads-up: dealer must post the small blind'
-            assert t.get_current_player() is dealer, 'heads-up: dealer (small blind) acts first preflop'
+            if dealer.chips > 0 and bb_p.chips > 0:   # nobody all-in from posting a blind
+                assert t.get_current_player() is dealer, 'heads-up: dealer (small blind) acts first preflop'
             if t.big_blind > SCHEDULE[0][1]:
                 hu_raised_level += 1
         total_actions += play_hand(t)
@@ -217,3 +220,46 @@ def test_sng_room_via_socket_path():
     ts = out['tournament_state']
     assert ts['finished'] and len(ts['bust_order']) == 1
     assert ts['bust_order'][0]['nickname'] == go['standings'][1]['nickname']
+
+
+def test_double_bust_through_real_settlement():
+    """Two short stacks all-in against a big stack that wins (stacked deck): the bust order comes from the real
+    settlement path (_determine_winner -> Tournament.after_hand), not from calling after_hand by hand."""
+    from poker_engine.card import Card, Suit, Rank
+    from poker_engine.player import PlayerAction as PA
+    S, R = Suit, Rank
+    t = Table('dd', 'dd', 10, 20, max_players=9, initial_chips=STACK,
+              tournament=Tournament(STACK, [(10, 20), (20, 40)], 2))
+    a, b, c = (Player(f'p{i}', f'P{i}', STACK) for i in range(3))
+    for p in (a, b, c):
+        quiet(t.add_player, p)
+    assert quiet(t.start_new_hand)          # hand 1 only starts the tournament; undo it
+    for p in (a, b, c):
+        p.chips += p.current_bet
+    t.pot = 0
+    t.game_stage = GameStage.WAITING
+    a.chips, b.chips, c.chips = 200, 500, 2300
+    assert quiet(t.start_new_hand)          # hand 2
+    a.deal_hole_cards([Card(S.HEARTS, R.TWO), Card(S.SPADES, R.SEVEN)])
+    b.deal_hole_cards([Card(S.SPADES, R.THREE), Card(S.HEARTS, R.FOUR)])
+    c.deal_hole_cards([Card(S.SPADES, R.ACE), Card(S.DIAMONDS, R.ACE)])
+    # whatever is burnt, the board comes from these: no straight or flush for a/b, aces always win
+    t.deck.cards = [Card(S.CLUBS, R.KING), Card(S.DIAMONDS, R.KING), Card(S.CLUBS, R.QUEEN),
+                    Card(S.DIAMONDS, R.QUEEN), Card(S.CLUBS, R.JACK), Card(S.HEARTS, R.NINE),
+                    Card(S.DIAMONDS, R.NINE), Card(S.CLUBS, R.EIGHT)]
+    for _ in range(50):
+        if t.game_stage == GameStage.FINISHED:
+            break
+        cur = t.get_current_player()
+        if cur is None:
+            quiet(t.process_game_flow)
+            continue
+        act = PA.CALL if cur is c else PA.ALL_IN
+        if cur is c and t.current_bet <= c.current_bet:
+            act = PA.CHECK
+        assert quiet(t.process_player_action, cur.id, act)['success']
+    assert t.game_stage == GameStage.FINISHED
+    assert (a.chips, b.chips, c.chips) == (0, 0, 3000)
+    tour = t.tournament
+    assert [r['id'] for r in tour.bust_order] == [a.id, b.id]   # smaller start stack busts first
+    assert tour.finished and [(r['place'], r['id']) for r in tour.standings()] == [(1, c.id), (2, b.id), (3, a.id)]
