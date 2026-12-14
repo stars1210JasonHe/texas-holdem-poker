@@ -163,6 +163,15 @@ def _restore_tournament_seats(table: Table, state: Dict) -> None:
     table.min_raise = table.big_blind
 
 
+def seated_elsewhere(player_id: str, table_id: Optional[str] = None) -> Optional[Table]:
+    """The table (other than table_id) where this player already sits. One Player object per user is shared by
+    every table it joins, so sitting at two tables at once would share chips, cards and status between them."""
+    for tid, t in tables.items():
+        if tid != table_id and t.get_player(player_id) is not None:
+            return t
+    return None
+
+
 def mark_offline_humans(table) -> None:
     """Before dealing: a human with no live session is DISCONNECTED (not dealt in), whatever status the last hand
     left them with. Players who went offline while folded or all-in keep that status until here."""
@@ -1129,6 +1138,9 @@ def handle_create_table(data):
         player_info = player_sessions[session_id]
         player_id = player_info['player_id']
         nickname = player_info['nickname']
+        if seated_elsewhere(player_id):
+            emit('error', {'message': '你已在其他房间中，请先离开再创建房间'})
+            return
         
         # 获取创建参数
         title = data.get('name', data.get('title', '新牌桌')).strip()
@@ -1519,6 +1531,9 @@ def handle_join_table(data):
             return
         
         # 新玩家加入 - 处理选座位参数
+        if seated_elsewhere(player_id, table_id):
+            emit('error', {'message': '你已在其他房间中，请先离开再加入'})
+            return
         if table.tournament is not None and table.tournament.started:
             emit('error', {'message': '锦标赛已开始，不能再加入'})
             return
