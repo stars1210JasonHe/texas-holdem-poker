@@ -92,10 +92,21 @@ def configure(app) -> None:
 class RateLimiter:
     """Failures per key in a sliding window (in memory; resets on restart)."""
 
-    def __init__(self, max_fails: int, window_s: float):
-        self.max_fails, self.window_s = max_fails, window_s
+    def __init__(self, max_fails: int, window_s: float, max_keys: int = 10000):
+        self.max_fails, self.window_s, self.max_keys = max_fails, window_s, max_keys
         self._fails = {}
         self._lock = threading.Lock()
+
+    def _bound(self, now):
+        """Keys are otherwise pruned only when asked about: many distinct keys (addresses, long names) would grow
+        the table forever. Sweep expired keys; if still too many, drop the ones whose last failure is oldest."""
+        if len(self._fails) <= self.max_keys:
+            return
+        for k in list(self._fails):
+            self._recent(k, now)
+        if len(self._fails) > self.max_keys:
+            for k in sorted(self._fails, key=lambda k: self._fails[k][-1])[:len(self._fails) - self.max_keys]:
+                del self._fails[k]
 
     def _recent(self, key, now):
         q = self._fails.get(key)
@@ -117,6 +128,7 @@ class RateLimiter:
             now = now or time.time()
             self._recent(key, now)
             self._fails.setdefault(key, deque()).append(now)
+            self._bound(now)
 
 
 login_limit = RateLimiter(LOGIN_MAX_FAILS, LOGIN_WINDOW_S)
@@ -206,7 +218,8 @@ def csrf_token() -> str:
 
 def csrf_ok() -> bool:
     sent = request.headers.get('X-CSRF-Token') or (request.form.get('csrf_token') if request.form else None)
-    return bool(sent) and bool(session.get('csrf')) and hmac.compare_digest(sent, session['csrf'])
+    want = session.get('csrf')
+    return bool(sent) and bool(want) and hmac.compare_digest(sent.encode('utf-8'), want.encode('utf-8'))
 
 
 def require_user(db, csrf=False):

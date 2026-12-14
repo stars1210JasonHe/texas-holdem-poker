@@ -126,6 +126,8 @@ def test_require_accounts():
     assert not out['socket_without_session_connected'], out
     assert out['guest_join'] == 403, out
     assert out['register'] == 200 and out['socket_with_session_connected'], out
+    assert out['stale_register_account'][0] == 'ok', out                            # control: the account socket
+    assert out['stale_session_as_guest'] == ['error', 'login_required'], out        # voided session: no guest name
 
 
 @pytest.mark.parametrize('setting,foreign,listed', [(None, False, False), ('http://friend.example', False, True),
@@ -148,3 +150,22 @@ def test_card_tracking_helper_is_removed():
     assert out['control_endpoint'] != 404, out                                       # control: a live endpoint
     assert set(out['pages'].values()) == {200} and out['pages_with_button'] == [], out
     assert out['pages_with_control'] == [f for f in out['pages'] if f.startswith('/table/')], out  # control
+
+
+def test_table_players_carries_no_cards():
+    """/api/table_players (the seat picker; anyone may ask) returned every seat row whole, hole_cards included. The
+    column is not written during a hand today (measured: empty while the engine held 2 cards each), but a public
+    seat list must not carry it at all."""
+    out = scenario('table_players')
+    assert out['status'] == 200 and out['seats'] == 2 and out['hand_live'], out      # control: a hand is on
+    assert set(out['engine_hole_cards'].values()) == {2}, out
+    assert 'hole_cards' not in out['row_keys'] and out['rows_with_cards'] == [], out
+
+
+def test_hardening_from_the_security_read():
+    out = scenario('hardening')
+    assert out['csrf_right'] == 200, out                                             # control
+    assert out['csrf_non_ascii'] == 403, out                                         # was 500 (TypeError)
+    assert out['limiter_keys'] <= 3 and out['limiter_newest_kept'], out              # bounded table
+    assert out['limiter_hot_blocked'], out
+    assert out['login_key_lengths'] and max(out['login_key_lengths']) <= 21, out     # no 5000-char key

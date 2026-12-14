@@ -139,6 +139,42 @@ try:
                 out[f'{name}_other'] = cb.get(f'/api/{name}/{alice}').status_code
                 out[f'{name}_own'] = ca.get(f'/api/{name}/{alice}').status_code
 
+        elif SCENARIO == 'table_players':
+            # the seat list for the seat picker, asked by an anonymous caller while a hand is being played
+            ca, sa, alice = guest('Alice')
+            tid = room_with_bot(ca, sa)
+            sa.emit('start_hand')
+            sa.get_received()
+            table = A.tables[tid]
+            out['hand_live'] = A.hand_unsettled(table)
+            out['engine_hole_cards'] = {p.id: len(p.hole_cards) for p in table.players}
+            r = web().get(f'/api/table_players?table_id={tid}')
+            out['status'] = r.status_code
+            rows = (r.get_json(silent=True) or {}).get('players') or []
+            out['seats'] = len(rows)
+            out['rows_with_cards'] = [x.get('player_id') for x in rows if x.get('hole_cards')]
+            out['row_keys'] = sorted(set().union(*(x.keys() for x in rows))) if rows else []
+
+        elif SCENARIO == 'hardening':
+            c = web()
+            csrf(c)
+            out['csrf_non_ascii'] = c.post('/api/join', json={'nickname': 'Zed'},
+                                           headers={'X-CSRF-Token': 'caf\u00e9'}).status_code
+            out['csrf_right'] = post(c, '/api/join', {'nickname': 'Zed'})[0]          # control
+            import auth as _auth
+            lim = _auth.RateLimiter(2, 60, max_keys=3)
+            for i in range(10):
+                lim.fail(('ip', f'name{i}'), now=1000.0 + i)
+            out['limiter_keys'] = len(lim._fails)
+            out['limiter_newest_kept'] = ('ip', 'name9') in lim._fails
+            lim2 = _auth.RateLimiter(2, 60, max_keys=3)                               # control: a hot key stays
+            lim2.fail(('ip', 'hot'), now=1000.0)
+            lim2.fail(('ip', 'hot'), now=1001.0)
+            out['limiter_hot_blocked'] = lim2.blocked(('ip', 'hot'), now=1002.0)
+            _auth.login_limit._fails.clear()
+            post(web(), '/api/login', {'nickname': 'x' * 5000, 'password': 'whatever-123'})
+            out['login_key_lengths'] = [len(k[1]) for k in _auth.login_limit._fails]
+
         elif SCENARIO == 'card_tracking_removed':
             # the card-tracking helper is gone: no endpoint, no button on any page (a seated player's table page too)
             ca, sa, alice = guest('Alice')
@@ -246,7 +282,16 @@ try:
             out['guest_join'] = post(web(), '/api/join', {'nickname': 'Gus'})[0]
             c = web()
             out['register'] = post(c, '/api/register', {'nickname': 'Acc', 'password': 'pw-12345678'})[0]
-            out['socket_with_session_connected'] = sock(c).is_connected()
+            s_acc = sock(c)
+            out['socket_with_session_connected'] = s_acc.is_connected()
+            # the account's sessions are voided elsewhere (manage.py reset-password bumps the epoch, another process):
+            # the open socket must not fall back to a guest name
+            from database import db as _db
+            out['stale_register_account'] = register(s_acc, 'Acc')
+            uid = out['stale_register_account'][1] if out['stale_register_account'][0] == 'ok' else None
+            if uid:
+                _db.bump_session_epoch(uid)
+            out['stale_session_as_guest'] = register(s_acc, 'Guesty')
         elif SCENARIO == 'origins':
             # the engine.io handshake through the whole WSGI stack (Socket.IO's own origin check), per Origin header
             def handshake(origin):

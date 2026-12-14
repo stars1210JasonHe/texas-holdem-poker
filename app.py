@@ -1000,7 +1000,7 @@ def api_login():
     """Log in to an account. 5 failures per (address, name) or 20 per address in 15 minutes -> 429."""
     try:
         data = _json_body()
-        nickname = (data.get('nickname') or '').strip()
+        nickname = (data.get('nickname') or '').strip()[:21]   # over 20 (validate_nickname) is no account; short key
         password = data.get('password')
         ip = auth.client_ip()
         key = (ip, nickname)
@@ -1500,6 +1500,9 @@ def handle_register_player(data):
         if me is not None:
             player_data = me
             nickname = me['nickname']
+        elif auth.REQUIRE_ACCOUNTS:
+            emit('error', {'message': '本服务器需要登录账号', 'code': 'login_required'})
+            return
         else:
             nickname = (data.get('nickname') or '').strip() if isinstance(data, dict) else ''
             if not nickname:
@@ -3040,7 +3043,8 @@ def api_table_players():
     if not table_id:
         return jsonify({'success': False, 'message': '缺少table_id'}), 400
     try:
-        players = db.get_table_players(table_id)
+        # no cards in a public seat list (anyone may ask; the column is not written today, it must not leak if it is)
+        players = [{k: v for k, v in p.items() if k != 'hole_cards'} for p in db.get_table_players(table_id)]
         db_table = db.get_table(table_id)
         max_players = db_table['max_players'] if db_table else 6
         return jsonify({'success': True, 'players': players, 'max_players': max_players})
