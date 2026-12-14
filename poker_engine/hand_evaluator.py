@@ -328,7 +328,7 @@ class HandEvaluator:
 
 # ---------------- 短牌（6+）----------------
 # 牌型强弱顺序（越大越强）。短牌去掉了 2~5：同花比葫芦难，所以同花 > 葫芦；
-# 三条与顺子的先后两种规则都有人用：Triton（默认）三条 > 顺子，经典规则顺子 > 三条。
+# 三条与顺子的先后两种规则都有人用：部分线上「6+」规则（本仓库默认）三条 > 顺子；Triton 与经典规则顺子 > 三条。
 _SHORT_DECK_ORDER_TRIPS_OVER_STRAIGHT = {
     HandRank.HIGH_CARD: 1, HandRank.PAIR: 2, HandRank.TWO_PAIR: 3,
     HandRank.STRAIGHT: 4, HandRank.THREE_OF_A_KIND: 5,
@@ -341,7 +341,7 @@ _SHORT_DECK_ORDER_STRAIGHT_OVER_TRIPS[HandRank.STRAIGHT] = 5
 
 
 class ShortDeckEvaluator(HandEvaluator):
-    """短牌评估器：36 张牌（6~A），A-6-7-8-9 是顺子（9 高），同花 > 葫芦，三条 > 顺子（Triton）"""
+    """短牌评估器：36 张牌（6~A），A-6-7-8-9 是顺子（9 高），同花 > 葫芦，三条 > 顺子（默认，线上「6+」规则；可切换为 Triton 的顺子 > 三条）"""
     WHEEL = (14, 6, 7, 8, 9)
     WHEEL_HIGH = 9
     DECK_RANKS = tuple(range(6, 15))

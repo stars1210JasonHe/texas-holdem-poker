@@ -8,10 +8,10 @@ Arms and tolerances:
   Short Deck, straight > trips mode (PokerKit's ShortDeckHoldemHand ranking): every opponent enumerated; per-hand
     verdicts, win/tie counts and class distribution must equal PokerKit EXACTLY (both sides enumerate the same
     finite set, so any difference is a bug, not noise).
-  Short Deck, Triton (trips > straight, the default): per-hand verdicts must equal PokerKit on every opponent hand
+  Short Deck, SixPlus (trips > straight, the default): per-hand verdicts must equal PokerKit on every opponent hand
     where neither side's PokerKit class is a straight or trips. That is exactly where the two orders can disagree:
     only those two classes swap, and a 7-card holding whose best PokerKit class is anything else has the same best
-    class under Triton. The full counts must equal this repo's Python settlement evaluator (ShortDeckEvaluator)
+    class under SixPlus. The full counts must equal this repo's Python settlement evaluator (ShortDeckEvaluator)
     exactly.
   PLO: per-hand verdicts on 1000 seeded sampled opponents must equal PokerKit's OmahaHoldemHand exactly; the full
     enumeration (all C(n,4) opponents) must equal this repo's omaha.omaha_value_ints exactly; and the panel's win
@@ -64,7 +64,7 @@ SPOTS = [
 # Planted bugs: (name, exact text in hand_analysis.js, replacement)
 MUTATIONS = [
     ('sd_flush_below_full_house', '7: 6, 6: 7', '6: 6, 7: 7'),
-    ('sd_triton_ranks_straight_over_trips', 'SD_TRIPS_OVER_STRAIGHT = { 1: 1, 2: 2, 3: 3, 5: 4, 4: 5,',
+    ('sd_sixplus_ranks_straight_over_trips', 'SD_TRIPS_OVER_STRAIGHT = { 1: 1, 2: 2, 3: 3, 5: 4, 4: 5,',
      'SD_TRIPS_OVER_STRAIGHT = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5,'),
     ('sd_52_card_deck', 'minRank: 6', 'minRank: 2'),
     ('plo_holdem_rule_any_5_of_9', 'omaha: true', 'omaha: false'),
@@ -105,7 +105,7 @@ def refs():
         else:
             opps = opponents(variant, h, b)
             if variant == 'short_deck':
-                r['engine_triton'] = engine_counts(variant, h, b, straight_beats_trips=False)
+                r['engine_sixplus'] = engine_counts(variant, h, b, straight_beats_trips=False)
                 r['engine_classic'] = engine_counts(variant, h, b, straight_beats_trips=True)
             else:
                 r['engine'] = engine_counts(variant, h, b)
@@ -156,18 +156,18 @@ def check(page, src, refs):
             if jd != r['pk_dist']:
                 failures.append(f'{tag} classic: class distribution {dict(jd)} vs PokerKit {dict(r["pk_dist"])}')
             compared['sd_classic_rows'] += len(r['opps'])
-            # Triton: PokerKit only where the order cannot matter; engine for the full counts
+            # SixPlus: PokerKit only where the order cannot matter; engine for the full counts
             js = js_run(page, {'name': 'short_deck'}, h, b, r['opps'])
             keep = [k for k, (la, lb) in enumerate(r['pk_labels'])
                     if la not in ('Straight', 'Three of a kind') and lb not in ('Straight', 'Three of a kind')]
             bad = sum(js['verdicts'][k] != r['pk_verdicts'][k] for k in keep)
             if bad:
-                failures.append(f'{tag} triton: {bad}/{len(keep)} comparable verdicts differ from PokerKit')
-            if (js['wins'], js['ties'], js['total']) != r['engine_triton']:
-                failures.append(f'{tag} triton: counts {js["wins"], js["ties"], js["total"]} vs engine '
-                                f'{r["engine_triton"]}')
-            compared['sd_triton_pk_rows'] += len(keep)
-            compared['sd_triton_pk_rows_excluded'] += len(r['opps']) - len(keep)
+                failures.append(f'{tag} sixplus: {bad}/{len(keep)} comparable verdicts differ from PokerKit')
+            if (js['wins'], js['ties'], js['total']) != r['engine_sixplus']:
+                failures.append(f'{tag} sixplus: counts {js["wins"], js["ties"], js["total"]} vs engine '
+                                f'{r["engine_sixplus"]}')
+            compared['sd_sixplus_pk_rows'] += len(keep)
+            compared['sd_sixplus_pk_rows_excluded'] += len(r['opps']) - len(keep)
         elif variant == 'plo':
             js = js_run(page, {'name': 'plo'}, h, b, r['opps'])
             if js['verdicts'] != r['pk_verdicts']:
@@ -198,8 +198,8 @@ def test_panel_matches_references(page, refs):
     print('\nrows compared:', dict(compared))
     assert not failures, '\n'.join(failures)
     # the arms really compared something (an empty comparison passes every assertion)
-    assert compared['sd_classic_rows'] > 2000 and compared['sd_triton_pk_rows'] > 1000
-    assert compared['sd_triton_pk_rows_excluded'] > 0      # the Triton exclusion did fire on these spots
+    assert compared['sd_classic_rows'] > 2000 and compared['sd_sixplus_pk_rows'] > 1000
+    assert compared['sd_sixplus_pk_rows_excluded'] > 0      # the SixPlus exclusion did fire on these spots
     assert compared['plo_pk_rows'] == PLO_SAMPLE * 7 and compared['nlhe_rows'] > 3000
 
 

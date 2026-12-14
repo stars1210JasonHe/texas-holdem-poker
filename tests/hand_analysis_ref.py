@@ -5,7 +5,7 @@ Shared by tests/test_hand_analysis_reference.py and tests/test_browser_analysis_
 Panel semantics: on the CURRENT board (no run-out), over every hole hand an opponent can hold from the unseen cards,
 count how many my best hand beats (wins) and ties. Two Python references:
   - pokerkit_*: PokerKit's ShortDeckHoldemHand / OmahaHoldemHand / StandardHighHand (independent implementation).
-    PokerKit's Short Deck ranks straight > trips; our default (Triton) ranks trips > straight.
+    PokerKit's Short Deck ranks straight > trips; our default (SixPlus) ranks trips > straight.
   - engine_counts: this repo's settlement evaluators (hand_evaluator.ShortDeckEvaluator / omaha.omaha_value_ints),
     a second implementation in a different language from the JS panel.
 Cards are strings like 'As', 'Td', '9h'.

@@ -18,7 +18,7 @@ NO_LIMIT = 'no_limit'
 POT_LIMIT = 'pot_limit'
 
 BLINDS = 'blinds'                         # small blind + big blind
-ANTE_BUTTON_BLIND = 'ante_button_blind'   # every player antes, the button posts one blind (Triton style)
+ANTE_BUTTON_BLIND = 'ante_button_blind'   # every player antes, the button posts one blind
 
 KIND_HOLDEM = 'holdem'
 KIND_SHORT_DECK = 'short_deck'
@@ -35,7 +35,8 @@ class Variant:
     hole_cards: int
     betting: str = NO_LIMIT
     forced_bets: str = BLINDS
-    # Short Deck only: False = trips beat a straight (Triton, the default), True = a straight beats trips
+    # Short Deck only: False = trips beat a straight (the default, as on some online '6+' sites),
+    # True = a straight beats trips (Triton's order, and the classic one)
     straight_beats_trips: bool = False
 
     # ---- derived ----

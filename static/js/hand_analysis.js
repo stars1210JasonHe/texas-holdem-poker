@@ -13,7 +13,7 @@
  *   - nlhe: 52 cards, best 5 of 2+board, standard order (hand_evaluator.HandEvaluator). Same logic as the panel's
  *     original inline evaluator.
  *   - short_deck: 36 cards (6..A), A-6-7-8-9 is a straight (9 high), flush > full house, and trips > straight
- *     (Triton, default) or straight > trips (straight_beats_trips) (hand_evaluator.ShortDeckEvaluator).
+ *     (default, online '6+' rule) or straight > trips (straight_beats_trips) (hand_evaluator.ShortDeckEvaluator).
  *   - plo: 52 cards, a hand is EXACTLY 2 of the 4 hole cards + 3 board cards (omaha.py). Opponents hold 4 cards:
  *     every 4-card hand is enumerated exactly; its value is the max over its 6 two-card subsets, each pre-scored
  *     once against the board.

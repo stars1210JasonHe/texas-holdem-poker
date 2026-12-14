@@ -289,7 +289,7 @@ class Table:
 
     def _post_antes_and_button_blind(self, active_players: List[Player], dealer: Player):
         """
-        短牌（Triton）强制下注：每人交前注（死钱，不算本轮下注），按钮位再下一个按钮盲。
+        短牌强制下注：每人交前注（死钱，不算本轮下注），按钮位再下一个按钮盲。
         翻牌前从按钮左手第一位开始行动，按钮最后行动（有选择权）；翻牌后同样从按钮左手开始。
         """
         for player in active_players:

@@ -1,9 +1,9 @@
 """Short Deck (6+): evaluators checked against PokerKit, plus hand-written rule cases.
 
 PokerKit 0.7.8's ShortDeckHoldemHand ranks a STRAIGHT ABOVE TRIPS (classic order; its lookup adds
-trips, then straight, then full house, flush, ...) and has no switch for it. To check the Triton order
+trips, then straight, then full house, flush, ...) and has no switch for it. To check the SixPlus order
 (trips above straight, our default) the test builds the same lookup with those two lines swapped.
-Both of our orders are compared: classic against PokerKit as shipped, Triton against the swapped lookup.
+Both of our orders are compared: classic against PokerKit as shipped, SixPlus against the swapped lookup.
 Both of our evaluators are compared: settlement (hand_evaluator) and bots (equity.eval7_short_deck).
 
 SD_HANDS (default 10 000) random 2-player spots: two hole pairs + a 5-card board from the 36-card deck.
@@ -33,8 +33,8 @@ N = int(os.environ.get('SD_HANDS', '10000'))
 
 
 @dataclass
-class TritonShortDeckLookup(Lookup):
-    """PokerKit's ShortDeckHoldemLookup with trips moved above the straight (Triton order)."""
+class SixPlusShortDeckLookup(Lookup):
+    """PokerKit's ShortDeckHoldemLookup with trips moved above the straight (SixPlus order)."""
     rank_order = RankOrder.SHORT_DECK_HOLDEM
 
     def _add_entries(self) -> None:
@@ -49,8 +49,8 @@ class TritonShortDeckLookup(Lookup):
         self._add_straights(5, (True,), Label.STRAIGHT_FLUSH)
 
 
-class TritonShortDeckHand(CombinationHand):
-    lookup = TritonShortDeckLookup()
+class SixPlusShortDeckHand(CombinationHand):
+    lookup = SixPlusShortDeckLookup()
     low = False
     card_count = 5
 
@@ -78,7 +78,7 @@ def C(text):
 
 def _agreement(straight_beats_trips):
     settle = ShortDeckClassicEvaluator if straight_beats_trips else ShortDeckEvaluator
-    hand_cls = ShortDeckHoldemHand if straight_beats_trips else TritonShortDeckHand
+    hand_cls = ShortDeckHoldemHand if straight_beats_trips else SixPlusShortDeckHand
     rng = random.Random(7 if straight_beats_trips else 8)
     n = settle_dis = bot_dis = 0
     by_label = Counter()      # which PokerKit hand classes met in a decided pair (shows the cells were hit)
@@ -100,7 +100,7 @@ def _agreement(straight_beats_trips):
     return n, settle_dis, bot_dis, by_label
 
 
-@pytest.mark.parametrize('straight_beats_trips', [False, True], ids=['triton_trips_over_straight', 'classic_straight_over_trips'])
+@pytest.mark.parametrize('straight_beats_trips', [False, True], ids=['sixplus_trips_over_straight', 'classic_straight_over_trips'])
 def test_short_deck_matches_pokerkit(straight_beats_trips):
     n, settle_dis, bot_dis, by_label = _agreement(straight_beats_trips)
     trips_vs_straight = by_label[frozenset(('THREE_OF_A_KIND', 'STRAIGHT'))]
