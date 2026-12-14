@@ -41,3 +41,8 @@ def test_offline_player_not_dealt_next_hand(result):
 def test_all_in_player_not_removed_before_the_hand_ends(result):
     r = result['allin_removal']
     assert r == {'seated_during_hand': True, 'seated_after_hand': False}, r
+
+
+def test_reconnect_cancels_the_pending_removal(result):
+    r = result['reconnect_cancels']
+    assert r == {'seated_right_after_hand': True}, r

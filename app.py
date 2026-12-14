@@ -198,8 +198,12 @@ def depart_table(table_id: str, player_id: str) -> None:
 pending_departures: Dict[str, set] = {}
 
 
-def depart_pending(table_id: str) -> None:
-    """After a hand is settled: remove the players recorded in pending_departures who are still offline."""
+def depart_pending(table_id: str) -> bool:
+    """After a hand is settled: remove the players recorded in pending_departures who are still offline.
+    Returns True when a departure finished the tournament (after_player_departure has then sent game_over)."""
+    table = tables.get(table_id)
+    t = table.tournament if table else None
+    was_finished = bool(t and t.finished)
     for pid in list(pending_departures.pop(table_id, ())):
         if any(isinstance(s, dict) and s.get('player_id') == pid for s in list(player_sessions.values())):
             continue   # reconnected meanwhile
@@ -207,6 +211,7 @@ def depart_pending(table_id: str) -> None:
             depart_table(table_id, pid)
         except Exception as e:
             print(f"❌ 移除断线全下玩家失败: {e}")
+    return bool(t and t.finished and not was_finished)
 
 
 def hand_unsettled(table) -> bool:
@@ -520,6 +525,7 @@ def handle_restart_needed(table_id: str, state_type, data: Dict):
             print(f"房间 {table_id} 已关闭（无人类玩家）")
             if table_id in tables:
                 del tables[table_id]
+                pending_departures.pop(table_id, None)
             if table_id in next_round_votes:
                 del next_round_votes[table_id]
         
@@ -1177,6 +1183,8 @@ def handle_register_player(data):
             'nickname': nickname,
             'timestamp': datetime.now()
         }
+        for pending in pending_departures.values():   # back online: a later disconnect gets its own grace period
+            pending.discard(player_data['id'])
         
         print(f"玩家会话注册成功: {nickname} (ID: {player_data['id']}, Session: {session_id})")
         
@@ -2109,6 +2117,7 @@ def handle_dissolve_table(data):
         
         # 从内存中删除房间
         del tables[table_id]
+        pending_departures.pop(table_id, None)
         
         # 清理相关记录
         if table_id in next_round_votes:
@@ -2158,6 +2167,7 @@ def check_and_cleanup_table(table_id):
             # 从内存中删除房间
             if table_id in tables:
                 del tables[table_id]
+                pending_departures.pop(table_id, None)
                 print(f"从内存中清理房间: {table_id}")
             
             # 清理投票记录
@@ -2220,6 +2230,7 @@ def cleanup_empty_tables():
             if table_id in tables:
                 table_title = tables[table_id].title
                 del tables[table_id]
+                pending_departures.pop(table_id, None)
                 print(f"   从内存中清理房间: {table_title}")
                 
                 # 清理相关的会话数据
@@ -2629,7 +2640,8 @@ def handle_hand_end(table_id, winner, showdown_info):
         
         # players whose reconnect grace expired while all-in leave now that the hand is settled
         if pending_departures.get(table_id):
-            depart_pending(table_id)
+            if depart_pending(table_id):
+                return   # the departure finished the tournament; game_over has been sent
             if tables.get(table_id) is not table:
                 return   # the room was closed
 
@@ -2655,6 +2667,8 @@ def handle_hand_end(table_id, winner, showdown_info):
         
     except Exception as e:
         print(f"处理手牌结束错误: {e}")
+        if pending_departures.get(table_id):
+            depart_pending(table_id)
 
 
 @app.route('/api/table_players')
