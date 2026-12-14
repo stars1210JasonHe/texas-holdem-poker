@@ -56,3 +56,4 @@ dt = time.time() - t
 check(f'1500 次模拟 × 5 个对手耗时 {dt:.2f}s < 0.5s', dt < 0.5, dt)
 
 print('\n全部通过' if not fails else f'\n失败 {len(fails)} 项: {fails}')
+sys.exit(1 if fails else 0)  # a failing check must fail the run, not only print FAIL

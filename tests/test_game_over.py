@@ -67,3 +67,4 @@ with contextlib.redirect_stdout(log):
     c.emit('dissolve_table', {'table_id': tid})
     c.disconnect()
 print('\n全部通过' if not fails else f'\n失败 {len(fails)} 项: {fails}')
+sys.exit(1 if fails else 0)  # a failing check must fail the run, not only print FAIL

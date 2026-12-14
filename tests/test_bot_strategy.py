@@ -98,3 +98,4 @@ acts = {decide(me, preflop_state(me, 3))[0] for _ in range(20)}
 check('初级：AA 不会弃牌', A.FOLD not in acts, acts)
 
 print('\n全部通过' if not fails else f'\n失败 {len(fails)} 项: {fails}')
+sys.exit(1 if fails else 0)  # a failing check must fail the run, not only print FAIL

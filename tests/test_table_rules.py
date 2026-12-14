@@ -213,3 +213,4 @@ check('位置：庄家 late、庄家下一位 early', t._position_of(dealer) == 
 gs = t._bot_game_state(t.get_current_player())
 check('机器人牌局信息包含需跟注额与最小加注', gs['to_call'] == 20 and gs['min_raise_to'] == 40 and gs['num_opponents'] == 5)
 print('\n全部通过' if not fails else f'\n失败 {len(fails)} 项: {fails}')
+sys.exit(1 if fails else 0)  # a failing check must fail the run, not only print FAIL

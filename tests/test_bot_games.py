@@ -50,3 +50,4 @@ print('bot hands:', hands, 'error:', err)
 print('illegal bot actions by level (total, illegal):', illegal)
 bad_levels = {k: v for k, v in illegal.items() if v[1] and k != 'god'}
 print('PASS 机器人只请求合法的下注/加注金额' if not bad_levels and err is None else f'FAIL 非法动作 {bad_levels} / {err}')
+sys.exit(0 if not bad_levels and err is None else 1)
