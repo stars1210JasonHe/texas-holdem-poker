@@ -4,8 +4,8 @@ joining a second table, so chips, cards and status were shared between the two.
 Second round: refusing outright locked out players whose old seat was abandoned (back button, lobby re-register
 within the 30 s grace period). Now an abandoned seat is left automatically; only a player live in a hand there (or
 with chips in a running tournament) is refused.
-Third round: the old seat is given up only after the new request passed every check (a failed create or join keeps
-it), the socket.io room is left too, and SHOWDOWN counts as an unsettled hand.
+Third round: the old seat is given up only once the new seat exists (a create or join that fails at any step,
+including the database write, keeps it), the socket.io room is left too, and SHOWDOWN counts as an unsettled hand.
 """
 import json, os, subprocess, sys, textwrap
 
@@ -67,6 +67,17 @@ SCRIPT = textwrap.dedent('''
         me.emit('join_table', {'table_id': full_tid})
     out['join_full'] = any(e['name'] == 'table_joined' and e['args'][0].get('success')
                            for e in me.get_received())
+    # memory says room C has space, the database says it is full (ghost rows): the join fails at the database
+    # write, after every in-memory check passed, and the old seat must still be there
+    with A.db.get_connection() as conn:
+        for i in (2, 3):
+            conn.execute('INSERT INTO table_players (table_id, player_id, position, chips, joined_at) '
+                         'VALUES (?, ?, ?, ?, ?)', (c_tid, 'ghost%d' % i, i, 0, time.time()))
+        conn.commit()
+    with contextlib.redirect_stdout(io.StringIO()):
+        me.emit('join_table', {'table_id': c_tid})
+    out['join_db_full'] = any(e['name'] == 'table_joined' and e['args'][0].get('success')
+                              for e in me.get_received())
     out['still_at_A_after_failures'] = ta.get_player(me_id) is not None
     # abandoned seat (hand over, the player went back to the lobby without pressing leave): left automatically
     ta.game_stage = A.GameStage.FINISHED
@@ -92,6 +103,7 @@ def test_one_table_at_a_time(tmp_path):
     out = json.loads(line[len('RESULT '):])
     assert out == {'first_create': True, 'live_hand_at_A': True, 'create_while_live': False,
                    'join_while_live': False, 'still_at_A': True, 'create_in_showdown': False,
-                   'bad_create': False, 'join_full': False, 'still_at_A_after_failures': True,
+                   'bad_create': False, 'join_full': False, 'join_db_full': False,
+                   'still_at_A_after_failures': True,
                    'create_after_abandon': True, 'left_A_automatically': True, 'seated_at_D': True,
                    'still_hears_A': False}, out

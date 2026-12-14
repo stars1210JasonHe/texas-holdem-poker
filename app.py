@@ -180,9 +180,10 @@ def depart_table(table_id: str, player_id: str) -> None:
     table.remove_player(player_id)
     db.leave_table(table_id, player_id)
     socketio.emit('player_left', {'player_id': player_id}, room=table_id)
-    for sid, tid in list(session_tables.items()):
-        if tid == table_id and (player_sessions.get(sid) or {}).get('player_id') == player_id:
-            del session_tables[sid]
+    for sid, info in list(player_sessions.items()):
+        if isinstance(info, dict) and info.get('player_id') == player_id:
+            if session_tables.get(sid) == table_id:
+                del session_tables[sid]
             leave_room(table_id, sid=sid, namespace='/')
     if not check_and_cleanup_table(table_id):
         try:
@@ -201,7 +202,8 @@ def hand_unsettled(table) -> bool:
 def other_table_blocker(player_id: str, table_id: Optional[str] = None) -> Optional[str]:
     """Read-only. Before creating or joining table_id: an error message if the player's seat at another table
     cannot be given up (live in an unsettled hand there, or chips in a running tournament), else None.
-    An abandoned seat elsewhere is not a blocker: leave_other_table() frees it right before the database write."""
+    An abandoned seat elsewhere is not a blocker: leave_other_table() frees it once the new seat exists, so a
+    create or join that fails at any step keeps the old seat."""
     other = seated_elsewhere(player_id, table_id)
     if other is None:
         return None
@@ -215,7 +217,7 @@ def other_table_blocker(player_id: str, table_id: Optional[str] = None) -> Optio
 
 
 def leave_other_table(player_id: str, table_id: Optional[str] = None) -> None:
-    """Free an abandoned seat elsewhere (call after other_table_blocker returned None and all validation passed)."""
+    """Free an abandoned seat at any table other than table_id (call once the player is seated at table_id)."""
     other = seated_elsewhere(player_id, table_id)
     if other is not None:
         depart_table(other.id, player_id)
@@ -1277,7 +1279,6 @@ def handle_create_table(data):
         import uuid
         table_id = str(uuid.uuid4())
         
-        leave_other_table(player_id)   # every check above has passed
         # 创建房间到数据库
         try:
             db_table_id = db.create_table(
@@ -1327,6 +1328,7 @@ def handle_create_table(data):
         if table.add_player(player) and db.join_table(table_id, player_id):
             join_room(table_id)
             session_tables[session_id] = table_id
+            leave_other_table(player_id, table_id)   # the new room exists: now give up the abandoned seat
             
             # 添加机器人
             bots_added = 0
@@ -1616,7 +1618,6 @@ def handle_join_table(data):
         if position is not None and table.seats.get(position) is not None:
             emit('error', {'message': '该座位已有人'})
             return
-        leave_other_table(player_id, table_id)   # every check above has passed
         if db.join_table(table_id, player_id, position):
             # 内存中也要加入指定位置
             if position is not None and table.add_player_at_position(player, position):
@@ -1630,6 +1631,7 @@ def handle_join_table(data):
                 emit('error', {'message': f'座位{position + 1}已被占用或添加失败' if position is not None
                                else '添加失败'})
                 return
+            leave_other_table(player_id, table_id)   # seated here now: give up the abandoned seat elsewhere
             
             emit('table_joined', {
                 'success': True,
