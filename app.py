@@ -1513,6 +1513,12 @@ def handle_join_table(data):
             emit('error', {'message': '锦标赛已开始，不能再加入'})
             return
         position = data.get('position')  # 从前端获取选择的座位
+        # validate before anything is written: an out-of-range seat used to leave a ghost row in the database
+        # (the room then looked full, and a tournament could not be restored after a restart)
+        if position is not None and (isinstance(position, bool) or not isinstance(position, int)
+                                     or not 0 <= position < table.max_players):
+            emit('error', {'message': '无效的座位'})
+            return
         if db.join_table(table_id, player_id, position):
             # 内存中也要加入指定位置
             if position is not None and table.add_player_at_position(player, position):
@@ -1522,7 +1528,9 @@ def handle_join_table(data):
                 session_tables[session_id] = table_id
                 join_room(table_id)
             else:
-                emit('error', {'message': f'座位{position + 1}已被占用或添加失败'})
+                db.leave_table(table_id, player_id)   # undo the row written above
+                emit('error', {'message': f'座位{position + 1}已被占用或添加失败' if position is not None
+                               else '添加失败'})
                 return
             
             emit('table_joined', {
