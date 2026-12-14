@@ -72,13 +72,22 @@ def load_secret_key() -> str:
         pass
     key = secrets.token_hex(32)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:                     # another process created it first: use theirs
-        with open(path, encoding='utf-8') as f:
-            return f.read().strip()
-    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+    # Written whole under a private name, then linked into place: the key file is never seen half-written (a crash
+    # between create and write used to leave an empty file, then '' was used as the key), and the link fails if
+    # another process got there first (then theirs is used). Builtin open, not os.fdopen: eventlet patches fdopen
+    # into a GreenPipe, which fails on a Windows file (measured: the eventlet server died at start-up).
+    tmp = f'{path}.{os.getpid()}.tmp'
+    with open(tmp, 'w', encoding='utf-8', opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
         f.write(key)
+    try:
+        os.link(tmp, path)
+    except FileExistsError:
+        with open(path, encoding='utf-8') as f:
+            key = f.read().strip()
+    finally:
+        os.remove(tmp)
+    if not key:
+        raise RuntimeError(f'{path} is empty: delete it (everyone is logged out) or set POKER_SECRET_KEY')
     return key
 
 

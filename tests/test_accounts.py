@@ -169,3 +169,22 @@ def test_hardening_from_the_security_read():
     assert out['limiter_keys'] <= 3 and out['limiter_newest_kept'], out              # bounded table
     assert out['limiter_hot_blocked'], out
     assert out['login_key_lengths'] and max(out['login_key_lengths']) <= 21, out     # no 5000-char key
+
+
+def test_secret_key_file(tmp_path, monkeypatch):
+    """The key kept in <data dir>/secret_key: created once and reused, no temp file left, never committed, and an
+    empty file (a crash between create and write) is refused instead of signing sessions with ''."""
+    sys.path.insert(0, os.path.dirname(HERE))
+    import auth
+    import db_config
+    for k in ('POKER_SECRET_KEY', 'SECRET_KEY'):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(db_config, 'DATA_DIR', str(tmp_path))
+    k1 = auth.load_secret_key()
+    assert len(k1) == 64 and auth.load_secret_key() == k1
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['secret_key']
+    (tmp_path / 'secret_key').write_text('', encoding='utf-8')
+    with pytest.raises(RuntimeError):
+        auth.load_secret_key()
+    ignored = open(os.path.join(os.path.dirname(HERE), ".gitignore"), encoding='utf-8').read().split()
+    assert '*.db' in ignored and 'secret_key' in ignored          # control: the databases are ignored too
