@@ -54,6 +54,7 @@ from table_state_manager import (
 )
 from player_persistence import update_player_chips, get_player
 from table_locks import table_lock, locked_table, sleep_unlocked
+from db_config import maybe_backup
 
 
 # 创建Flask应用
@@ -1466,27 +1467,13 @@ def handle_create_table(data):
                             
                             if table.add_player(bot):
                                 # 在users表中创建机器人记录
-                                with db.get_connection() as conn:
-                                    cursor = conn.cursor()
-                                    current_time = time.time()
-                                    cursor.execute('''
-                                        INSERT OR IGNORE INTO users (id, nickname, chips, created_at, last_active)
-                                        VALUES (?, ?, ?, ?, ?)
-                                    ''', (bot_id, bot_name, initial_chips, current_time, current_time))
-                                    conn.commit()
+                                db.ensure_user_row(bot_id, bot_name, initial_chips)
                                 
                                 # 将机器人也保存到数据库，正确设置is_bot标识
                                 if db.join_table(table_id, bot_id):
                                     # 手动更新机器人的is_bot和bot_level字段
-                                    with db.get_connection() as conn:
-                                        cursor = conn.cursor()
-                                        cursor.execute('''
-                                            UPDATE table_players 
-                                            SET is_bot = 1, bot_level = ?
-                                            WHERE table_id = ? AND player_id = ?
-                                        ''', (level_enum.value, table_id, bot_id))
-                                        conn.commit()
-                                        print(f"✅ 机器人 {bot_name} 数据库标识已更新: is_bot=1, bot_level={level_enum.value}")
+                                    db.mark_seat_bot(table_id, bot_id, level_enum.value)
+                                    print(f"✅ 机器人 {bot_name} 数据库标识已更新: is_bot=1, bot_level={level_enum.value}")
                                 bots_added += 1
                                 print(f"机器人 {bot_name} ({level}) 加入房间 {title}")
                             else:
@@ -1877,15 +1864,8 @@ def handle_add_bot(data):
             # 同时添加到数据库，正确设置机器人标识
             if db.join_table(table_id, bot_id):
                 # 手动更新机器人的is_bot和bot_level字段
-                with db.get_connection() as conn:
-                    cursor = conn.cursor()
-                    cursor.execute('''
-                        UPDATE table_players 
-                        SET is_bot = 1, bot_level = ?
-                        WHERE table_id = ? AND player_id = ?
-                    ''', (level_enum.value, table_id, bot_id))
-                    conn.commit()
-                    print(f"✅ 手动添加机器人 {bot_name} 数据库标识已更新: is_bot=1, bot_level={level_enum.value}")
+                db.mark_seat_bot(table_id, bot_id, level_enum.value)
+                print(f"✅ 手动添加机器人 {bot_name} 数据库标识已更新: is_bot=1, bot_level={level_enum.value}")
             
             # 发送机器人添加成功消息
             socketio.emit('bot_added', {
@@ -2352,10 +2332,7 @@ def cleanup_empty_tables():
         import random
         if random.randint(1, 10) == 1:
             try:
-                with db.get_connection() as conn:
-                    cursor = conn.cursor()
-                    cursor.execute('PRAGMA optimize')
-                    conn.commit()
+                db.optimize()
                 print("   📊 数据库优化完成")
             except Exception as e:
                 print(f"   ❌ 数据库优化失败: {e}")
@@ -2914,6 +2891,7 @@ if __name__ == '__main__':
                     cleanup_empty_tables()
                 except Exception as e:
                     print(f"❌ 定期维护出错: {e}")
+                maybe_backup()   # daily copy of the SQLite files (POKER_BACKUP_INTERVAL_H, 0 = off); never raises
         
         # 启动维护线程
         maintenance_thread = threading.Thread(target=periodic_maintenance, daemon=True)

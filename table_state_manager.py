@@ -6,6 +6,7 @@
 
 import time
 import sqlite3
+from db_config import connect as db_connect, data_path, prepare as db_prepare
 import json
 import threading
 from typing import Dict, List, Optional, Callable
@@ -25,8 +26,9 @@ class TableStateChange(Enum):
 class TableStateManager:
     """牌桌状态管理器"""
     
-    def __init__(self, db_path: str = "table_states.db"):
-        self.db_path = db_path
+    def __init__(self, db_path: str = None):
+        self.db_path = db_path or data_path('table_states.db')   # absolute (db_config.POKER_DATA_DIR)
+        db_prepare(self.db_path)                                  # WAL, directory
         self.state_callbacks: Dict[str, List[Callable]] = {}
         self.monitoring_active = True
         self.check_interval = 2  # 每2秒检查一次状态
@@ -36,7 +38,7 @@ class TableStateManager:
     
     def init_database(self):
         """初始化数据库"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         # 牌桌状态记录表
@@ -92,7 +94,7 @@ class TableStateManager:
                     pot: int = 0, current_bet: int = 0, 
                     is_hand_complete: bool = False, metadata: Dict = None):
         """记录牌桌状态"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         needs_restart = self._check_if_needs_restart(
@@ -150,7 +152,7 @@ class TableStateManager:
     
     def _create_restart_checkpoint(self, table_id: str, hand_number: int):
         """创建重启检查点"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         # 检查是否已经有待处理的重启检查点
@@ -213,7 +215,7 @@ class TableStateManager:
     
     def _check_pending_restarts(self):
         """检查待处理的重启"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         # 查找需要重启的检查点
@@ -250,7 +252,7 @@ class TableStateManager:
     
     def mark_restart_completed(self, table_id: str, hand_number: int, success: bool = True):
         """标记重启完成"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         status = 'completed' if success else 'failed'
@@ -267,7 +269,7 @@ class TableStateManager:
     
     def get_table_state_history(self, table_id: str, limit: int = 10) -> List[Dict]:
         """获取牌桌状态历史"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -303,7 +305,7 @@ class TableStateManager:
     
     def get_pending_restarts(self) -> List[Dict]:
         """获取待处理的重启"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -330,7 +332,7 @@ class TableStateManager:
     
     def cleanup_old_states(self, days: int = 7):
         """清理旧状态记录"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cutoff_date = datetime.now() - timedelta(days=days)

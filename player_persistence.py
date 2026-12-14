@@ -5,6 +5,7 @@ Player Persistence System for managing human players and bots
 """
 
 import sqlite3
+from db_config import connect as db_connect, data_path, prepare as db_prepare
 import json
 import uuid
 from datetime import datetime
@@ -16,13 +17,14 @@ class PlayerType(Enum):
     BOT = "bot"
 
 class PlayerPersistence:
-    def __init__(self, db_path: str = "players.db"):
-        self.db_path = db_path
+    def __init__(self, db_path: str = None):
+        self.db_path = db_path or data_path('players.db')   # absolute (db_config.POKER_DATA_DIR)
+        db_prepare(self.db_path)                                  # WAL, directory
         self.init_database()
     
     def init_database(self):
         """初始化数据库表"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         # 玩家基础信息表
@@ -94,7 +96,7 @@ class PlayerPersistence:
         """创建人类玩家"""
         player_id = str(uuid.uuid4())
         
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -122,7 +124,7 @@ class PlayerPersistence:
         """创建机器人玩家"""
         player_id = str(uuid.uuid4())
         
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         # 创建基础玩家记录
@@ -152,7 +154,7 @@ class PlayerPersistence:
     
     def get_player(self, player_id: str) -> Optional[Dict]:
         """获取玩家信息"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -206,7 +208,7 @@ class PlayerPersistence:
     
     def update_player_chips(self, player_id: str, new_chips: int):
         """更新玩家筹码"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -222,7 +224,7 @@ class PlayerPersistence:
     
     def start_session(self, player_id: str, table_id: str, starting_chips: int) -> int:
         """开始游戏会话"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -240,7 +242,7 @@ class PlayerPersistence:
     def end_session(self, session_id: int, ending_chips: int, 
                    hands_played: int, hands_won: int):
         """结束游戏会话"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -289,7 +291,7 @@ class PlayerPersistence:
     
     def get_player_by_nickname(self, nickname: str) -> Optional[Dict]:
         """通过昵称获取玩家"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -308,7 +310,7 @@ class PlayerPersistence:
     
     def get_available_bots(self, level: str = None, limit: int = 10) -> List[Dict]:
         """获取可用的机器人"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         query = '''
@@ -346,7 +348,7 @@ class PlayerPersistence:
     
     def update_bot_learning_data(self, player_id: str, learning_data: Dict):
         """更新机器人学习数据"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -360,7 +362,7 @@ class PlayerPersistence:
     
     def cleanup_inactive_players(self, days: int = 30):
         """清理非活跃玩家"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''

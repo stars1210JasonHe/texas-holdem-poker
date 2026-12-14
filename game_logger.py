@@ -5,6 +5,7 @@
 """
 
 import sqlite3
+from db_config import connect as db_connect, data_path, prepare as db_prepare
 import json
 import time
 from datetime import datetime
@@ -13,17 +14,18 @@ from typing import Dict, List, Optional, Any
 class GameLogger:
     """游戏日志记录器"""
     
-    def __init__(self, db_path: str = 'game_logs.db'):
-        self.db_path = db_path
+    def __init__(self, db_path: str = None):
+        self.db_path = db_path or data_path('game_logs.db')   # absolute (db_config.POKER_DATA_DIR)
+        db_prepare(self.db_path)                                  # WAL, directory
         self.init_database()
     
     def get_connection(self):
         """获取数据库连接的上下文管理器"""
-        return sqlite3.connect(self.db_path)
+        return db_connect(self.db_path)
     
     def init_database(self):
         """初始化数据库表"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         # 游戏会话表
@@ -103,7 +105,7 @@ class GameLogger:
     def start_game_session(self, table_id: str, table_title: str, 
                           player_count: int, bot_count: int, metadata: Dict = None) -> int:
         """开始游戏会话"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -120,7 +122,7 @@ class GameLogger:
     
     def end_game_session(self, session_id: int, total_hands: int):
         """结束游戏会话"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -137,7 +139,7 @@ class GameLogger:
     def start_hand(self, session_id: int, hand_number: int, table_id: str, 
                    stage: str = 'pre_flop', metadata: Dict = None) -> int:
         """开始新手牌"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -156,7 +158,7 @@ class GameLogger:
                 winning_amount: int = 0, final_pot: int = 0, community_cards: List = None,
                 showdown_info: Dict = None):
         """结束手牌，记录详细的摊牌信息"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         # 基本手牌结束信息
@@ -189,7 +191,7 @@ class GameLogger:
     
     def _record_showdown_details(self, hand_id: int, showdown_info: Dict):
         """记录详细的摊牌信息"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         # 创建摊牌详细记录表（如果不存在）
@@ -240,7 +242,7 @@ class GameLogger:
         
     def get_hand_showdown_details(self, hand_id: int) -> List[Dict]:
         """获取某手牌的详细摊牌信息"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -278,7 +280,7 @@ class GameLogger:
                          chips_before: int = None, chips_after: int = None,
                          metadata: Dict = None):
         """记录玩家动作"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -297,7 +299,7 @@ class GameLogger:
     
     def log_game_event(self, table_id: str, event_type: str, event_data: Dict = None):
         """记录游戏事件"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''
@@ -313,7 +315,7 @@ class GameLogger:
     def update_hand_stage(self, hand_id: int, stage: str, pot: int = None, 
                          current_bet: int = None, community_cards: List = None):
         """更新手牌阶段"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         update_fields = ['stage = ?']
@@ -345,7 +347,7 @@ class GameLogger:
     
     def get_session_stats(self, session_id: int) -> Dict:
         """获取会话统计"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         # 基本会话信息
@@ -384,7 +386,7 @@ class GameLogger:
     
     def get_recent_games(self, limit: int = 10) -> List[Dict]:
         """获取最近的游戏记录"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         cursor = conn.cursor()
         
         cursor.execute('''

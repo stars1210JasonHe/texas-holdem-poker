@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import uuid
 import time
@@ -6,106 +7,147 @@ from typing import Optional, Dict, List, Any
 import threading
 from contextlib import contextmanager
 
+from db_config import connect as db_connect, data_path, prepare as db_prepare, write_lock
+
+def _migration_1(cursor):
+    """Schema as of c10646b: users, tables, table_players, plus the variant and tournament_state columns
+    (idempotent, so a database created before versioning passes through it unchanged)."""
+    
+    # 用户表
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            nickname TEXT NOT NULL,
+            chips INTEGER DEFAULT 1000,
+            games_played INTEGER DEFAULT 0,
+            games_won INTEGER DEFAULT 0,
+            total_winnings INTEGER DEFAULT 0,
+            created_at REAL NOT NULL,
+            last_active REAL NOT NULL
+        )
+    ''')
+    
+    # 房间表
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS tables (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            small_blind INTEGER NOT NULL,
+            big_blind INTEGER NOT NULL,
+            max_players INTEGER NOT NULL,
+            initial_chips INTEGER NOT NULL,
+            game_mode TEXT NOT NULL DEFAULT 'blinds',
+            ante_percentage REAL DEFAULT 0.02,
+            game_stage TEXT NOT NULL DEFAULT 'waiting',
+            hand_number INTEGER DEFAULT 0,
+            pot INTEGER DEFAULT 0,
+            current_bet INTEGER DEFAULT 0,
+            current_player_id TEXT,
+            community_cards TEXT DEFAULT '[]',
+            created_by TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            last_activity REAL NOT NULL,
+            is_active BOOLEAN DEFAULT 1,
+            FOREIGN KEY (created_by) REFERENCES users (id),
+            FOREIGN KEY (current_player_id) REFERENCES users (id)
+        )
+    ''')
+    
+    # 房间玩家关系表
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS table_players (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            table_id TEXT NOT NULL,
+            player_id TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            chips INTEGER NOT NULL,
+            current_bet INTEGER DEFAULT 0,
+            status TEXT DEFAULT 'waiting',
+            hole_cards TEXT DEFAULT '[]',
+            has_acted BOOLEAN DEFAULT 0,
+            is_bot BOOLEAN DEFAULT 0,
+            bot_level TEXT,
+            joined_at REAL NOT NULL,
+            FOREIGN KEY (table_id) REFERENCES tables (id),
+            FOREIGN KEY (player_id) REFERENCES users (id),
+            UNIQUE(table_id, player_id),
+            UNIQUE(table_id, position)
+        )
+    ''')
+    
+    # 迁移：旧库的 tables 表没有 variant 列（玩法，默认德州扑克）
+    cursor.execute("PRAGMA table_info(tables)")
+    table_columns = [row[1] for row in cursor.fetchall()]
+    if 'variant' not in table_columns:
+        cursor.execute("ALTER TABLE tables ADD COLUMN variant TEXT NOT NULL DEFAULT 'nlhe'")
+    # 迁移：锦标赛检查点（Tournament.to_state() 的 JSON；NULL = 普通牌桌）。
+    # Migration: tournament checkpoint (JSON of Tournament.to_state(); NULL = cash table).
+    if 'tournament_state' not in table_columns:
+        cursor.execute("ALTER TABLE tables ADD COLUMN tournament_state TEXT")
+
+
+def _migration_2(cursor):
+    """Room options of the variant (JSON, e.g. Short Deck hand order; a39923b). NULL = a room stored before
+    options existed: it keeps the rules it was created with (Variant defaults). The column check covers a file that
+    got the column from a39923b's unversioned init before this migration existed."""
+    cursor.execute("PRAGMA table_info(tables)")
+    if 'variant_options' not in [row[1] for row in cursor.fetchall()]:
+        cursor.execute("ALTER TABLE tables ADD COLUMN variant_options TEXT")
+
+
+# (version, function(cursor)) in ascending order. Add a new entry for every schema change; never edit a released one.
+MIGRATIONS = [(1, _migration_1), (2, _migration_2)]
+SCHEMA_VERSION = MIGRATIONS[-1][0]
+
+
 class PokerDatabase:
-    def __init__(self, db_path: str = 'poker_game.db'):
-        self.db_path = db_path
-        self.lock = threading.Lock()
-        self.init_database()
+    def __init__(self, db_path: str = None, migrations=None):
+        self.db_path = db_path or data_path('poker_game.db')   # absolute (POKER_DB_PATH / POKER_DATA_DIR)
+        self.lock = write_lock(self.db_path)   # one write lock per file, shared by every instance on it
+        self.init_database(migrations)
     
     @contextmanager
     def get_connection(self):
         """获取数据库连接的上下文管理器"""
-        conn = sqlite3.connect(self.db_path)
+        conn = db_connect(self.db_path)
         conn.row_factory = sqlite3.Row
         try:
             yield conn
         finally:
             conn.close()
     
-    def init_database(self):
-        """初始化数据库表"""
-        with self.get_connection() as conn:
-            cursor = conn.cursor()
-            
-            # 用户表
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS users (
-                    id TEXT PRIMARY KEY,
-                    nickname TEXT NOT NULL,
-                    chips INTEGER DEFAULT 1000,
-                    games_played INTEGER DEFAULT 0,
-                    games_won INTEGER DEFAULT 0,
-                    total_winnings INTEGER DEFAULT 0,
-                    created_at REAL NOT NULL,
-                    last_active REAL NOT NULL
-                )
-            ''')
-            
-            # 房间表
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS tables (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    small_blind INTEGER NOT NULL,
-                    big_blind INTEGER NOT NULL,
-                    max_players INTEGER NOT NULL,
-                    initial_chips INTEGER NOT NULL,
-                    game_mode TEXT NOT NULL DEFAULT 'blinds',
-                    ante_percentage REAL DEFAULT 0.02,
-                    game_stage TEXT NOT NULL DEFAULT 'waiting',
-                    hand_number INTEGER DEFAULT 0,
-                    pot INTEGER DEFAULT 0,
-                    current_bet INTEGER DEFAULT 0,
-                    current_player_id TEXT,
-                    community_cards TEXT DEFAULT '[]',
-                    created_by TEXT NOT NULL,
-                    created_at REAL NOT NULL,
-                    last_activity REAL NOT NULL,
-                    is_active BOOLEAN DEFAULT 1,
-                    FOREIGN KEY (created_by) REFERENCES users (id),
-                    FOREIGN KEY (current_player_id) REFERENCES users (id)
-                )
-            ''')
-            
-            # 房间玩家关系表
-            cursor.execute('''
-                CREATE TABLE IF NOT EXISTS table_players (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    table_id TEXT NOT NULL,
-                    player_id TEXT NOT NULL,
-                    position INTEGER NOT NULL,
-                    chips INTEGER NOT NULL,
-                    current_bet INTEGER DEFAULT 0,
-                    status TEXT DEFAULT 'waiting',
-                    hole_cards TEXT DEFAULT '[]',
-                    has_acted BOOLEAN DEFAULT 0,
-                    is_bot BOOLEAN DEFAULT 0,
-                    bot_level TEXT,
-                    joined_at REAL NOT NULL,
-                    FOREIGN KEY (table_id) REFERENCES tables (id),
-                    FOREIGN KEY (player_id) REFERENCES users (id),
-                    UNIQUE(table_id, player_id),
-                    UNIQUE(table_id, position)
-                )
-            ''')
-            
-            # 迁移：旧库的 tables 表没有 variant 列（玩法，默认德州扑克）
-            cursor.execute("PRAGMA table_info(tables)")
-            table_columns = [row[1] for row in cursor.fetchall()]
-            if 'variant' not in table_columns:
-                cursor.execute("ALTER TABLE tables ADD COLUMN variant TEXT NOT NULL DEFAULT 'nlhe'")
-            # 迁移：锦标赛检查点（Tournament.to_state() 的 JSON；NULL = 普通牌桌）。
-            # Migration: tournament checkpoint (JSON of Tournament.to_state(); NULL = cash table).
-            if 'tournament_state' not in table_columns:
-                cursor.execute("ALTER TABLE tables ADD COLUMN tournament_state TEXT")
-            # Migration: room options of the variant (JSON, e.g. Short Deck hand order). NULL = a room stored before
-            # options existed: it keeps the rules it was created with (Variant defaults).
-            if 'variant_options' not in table_columns:
-                cursor.execute("ALTER TABLE tables ADD COLUMN variant_options TEXT")
+    def init_database(self, migrations=None):
+        """Create or upgrade the schema: run every migration newer than the file's PRAGMA user_version, each in
+        its own transaction together with the version bump (a failed migration leaves the file as it was).
+        A file newer than this code (user_version > SCHEMA_VERSION) is refused rather than used."""
+        migrations = MIGRATIONS if migrations is None else migrations
+        latest = max(v for v, _ in migrations)
+        db_prepare(self.db_path)
+        with self.lock:
+            conn = db_connect(self.db_path)
+            conn.isolation_level = None          # explicit BEGIN/COMMIT: DDL and the version bump in one transaction
+            try:
+                version = conn.execute('PRAGMA user_version').fetchone()[0]
+                if version > latest:
+                    raise RuntimeError(f"{self.db_path}: schema version {version} is newer than this code "
+                                       f"({latest}); use the newer code or restore a backup")
+                for target, migrate in sorted(migrations, key=lambda m: m[0]):
+                    if target <= version:
+                        continue
+                    conn.execute('BEGIN IMMEDIATE')
+                    try:
+                        migrate(conn.cursor())
+                        conn.execute(f'PRAGMA user_version = {int(target)}')
+                        conn.execute('COMMIT')
+                    except Exception:
+                        conn.execute('ROLLBACK')
+                        raise
+                    print(f"数据库迁移完成: {os.path.basename(self.db_path)} v{version} -> v{target}")
+                    version = target
+            finally:
+                conn.close()
+        print("数据库初始化完成")
 
-            conn.commit()
-            print("数据库初始化完成")
-    
     def create_user(self, nickname: str) -> str:
         """创建新用户，返回用户ID"""
         with self.lock:
@@ -142,6 +184,30 @@ class PokerDatabase:
                 print(f"创建新用户: {nickname} (ID: {user_id})")
                 return user_id
     
+    def ensure_user_row(self, user_id: str, nickname: str, chips: int) -> None:
+        """A users row for this id if none exists (bots get one so table_players can refer to them)."""
+        with self.lock:
+            with self.get_connection() as conn:
+                now = time.time()
+                conn.execute('INSERT OR IGNORE INTO users (id, nickname, chips, created_at, last_active) '
+                             'VALUES (?, ?, ?, ?, ?)', (user_id, nickname, chips, now, now))
+                conn.commit()
+
+    def mark_seat_bot(self, table_id: str, player_id: str, bot_level: str) -> None:
+        """Flag a seat as a bot of this level (table_from_db_row restores it as a Bot)."""
+        with self.lock:
+            with self.get_connection() as conn:
+                conn.execute('UPDATE table_players SET is_bot = 1, bot_level = ? WHERE table_id = ? AND player_id = ?',
+                             (bot_level, table_id, player_id))
+                conn.commit()
+
+    def optimize(self) -> None:
+        """PRAGMA optimize (maintenance)."""
+        with self.lock:
+            with self.get_connection() as conn:
+                conn.execute('PRAGMA optimize')
+                conn.commit()
+
     def get_user(self, user_id: str) -> Optional[Dict]:
         """根据ID获取用户信息"""
         with self.get_connection() as conn:
