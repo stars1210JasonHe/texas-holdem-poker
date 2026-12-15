@@ -1,0 +1,50 @@
+{
+ "args": {
+  "out": "a3_25.json",
+  "variants": "nlhe",
+  "pairs": "expert:advanced",
+  "deals": 20000,
+  "chunks": 40,
+  "seed": 11,
+  "workers": 8,
+  "stack_bb": 25.0
+ },
+ "results": [
+  {
+   "variant": "nlhe",
+   "a": "expert",
+   "b": "advanced",
+   "deals": 20000,
+   "hands": 40000,
+   "bb_per_100": 6.006750000000018,
+   "se": 2.86172371279136,
+   "ci95": [
+    0.39777152292895224,
+    11.615728477071084
+   ],
+   "sd_per_deal_bb": 8.094176972788459,
+   "unfinished_hands": 0,
+   "chip_errors": 0,
+   "profile": "default",
+   "cpu_seconds": 4192.928381400008,
+   "allin_adjusted": {
+    "bb_per_100": 5.924533143939398,
+    "se": 3.1201124380016756,
+    "ci95": [
+     -0.19088723454388656,
+     12.039953522422682
+    ],
+    "sd_per_deal_bb": 8.825010651901906,
+    "hands_adjusted": 2621
+   },
+   "expert_decisions": {
+    "a": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 26564,
+     "advanced": 77159
+    }
+   }
+  }
+ ]
+}
