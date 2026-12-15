@@ -7,13 +7,13 @@ chosen after seeing a with-table result.
 
 ## Treatment
 
-Add to `poker_engine/data/`: `preflop_hu_25bb.json`, `preflop_hu_50bb.json`, `preflop_hu_100bb.json` from
-`tmp/gtopen-work/out/` (GTOpen commit 3785ce5a, Apache-2.0; settings and their differences from our tree in that
-folder's README: no limp node, 5-bet = all-in only, heads-up lines only). Code otherwise as at the commit that adds
+Add to `poker_engine/data/`: `preflop_hu_25bb.json`, `preflop_hu_50bb.json`, `preflop_hu_100bb.json` generated
+outside this repo with GTOpen (commit 3785ce5a, Apache-2.0; GTOpen version and settings are recorded in each file's `meta`;
+differences from our tree: no limp node, 5-bet = all-in only, heads-up lines only). Code otherwise as at the commit that adds
 them (default switch depth 0, from arm C).
 
 Checks already run on these files (not acceptance):
-- pre-registered sanity S1/S4/S5/S6 with negative controls: all pass (`gtopen-work/gen/sanity.py out --selftest`).
+- pre-registered sanity S1/S4/S5/S6 with negative controls: all pass (the generation folder's `sanity.py --selftest`).
 - the consumer's own `validate_preflop` accepts all three; a corrupted control copy is rejected.
 - GTOpen's 10 bb push/fold run scored by our independent best response (`tools/pushfold_check.py`): NashConv
   5.7e-5 bb per hand, game value -0.04537 vs ours -0.04537. Controls: our 10.0 row 6.0e-8; our 12.0 row at S = 10:
