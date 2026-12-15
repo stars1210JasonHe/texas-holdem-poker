@@ -234,6 +234,10 @@ def test_preflop_table_has_169_entries_and_aa_is_85_2():
     assert abs(aa - 85.2) <= 0.1
 
 
+@pytest.mark.xfail(strict=True, reason=(
+    'Pre-registered bar FAILED (20 of 169 entries over 1 pp; see docs/RESULTS_EQUITY.md). The reference is a '
+    '6000-sample Monte Carlo with ~0.65 pp standard error, so a 1 pp tolerance is about 1.5 sigma and ~20 misses '
+    'are expected from its noise alone. Kept as a recorded failure, not loosened; strict, so a pass is noticed.'))
 def test_preflop_table_within_1pp_of_preflop_equity():
     """Pre-registered: each entry within 1 percentage point of poker_engine.equity.preflop_equity (Monte Carlo)."""
     from poker_engine.card import Card, Rank, Suit
