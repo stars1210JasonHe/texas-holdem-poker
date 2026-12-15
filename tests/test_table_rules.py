@@ -150,6 +150,40 @@ check('面对不足额全下，已行动玩家不能再加注', p is ps[0] and n
 p, r = act(t, A.CALL)
 check('但可以跟注补齐', r['success'] and ps[0].current_bet == 70)
 
+# 8b. 同一局面下用「全下」加注也不行（全下超过当前下注就是一次加注）
+t, ps = make([1000, 1000, 70])
+with quiet(): t.start_new_hand()
+act(t, A.RAISE, 60); act(t, A.CALL); act(t, A.ALL_IN)
+p = t.get_current_player()
+check('不足额全下后不提供全下/加注', [a['type'] for a in t.legal_actions(p)] == ['fold', 'call'], t.legal_actions(p))
+p, r = act(t, A.ALL_IN)
+check('面对不足额全下，已行动玩家不能全下加注', p is ps[0] and not r['success'] and ps[0].current_bet == 60, r)
+with quiet():
+    r = t._execute_action(ps[0], A.ALL_IN, 0, strict=False)
+check('机器人的全下被改成跟注', r['success'] and r['action'] == A.CALL and ps[0].current_bet == 70, r)
+
+# 8c. 筹码不超过当前下注时，全下就是跟注全部筹码，仍然允许
+t, ps = make([65, 1000, 70])
+with quiet(): t.start_new_hand()            # P0 庄家只有 65
+act(t, A.RAISE, 60); act(t, A.CALL); act(t, A.ALL_IN)
+p = t.get_current_player()
+check('短码全下跟注仍可选', p is ps[0] and any(a['type'] == 'all_in' for a in t.legal_actions(p)), t.legal_actions(p))
+p, r = act(t, A.ALL_IN)
+check('短码全下跟注成功', r['success'] and ps[0].chips == 0 and ps[0].current_bet == 65, r)
+
+# 8d. 两次不足额全下合计达到一次完整加注，重新开放加注
+t, ps = make([1000, 1000, 80, 105])
+with quiet(): t.start_new_hand()            # P0 庄家 P1 小盲 P2 大盲 P3 枪口
+act(t, A.CALL)                               # P3 跟 20
+act(t, A.RAISE, 60)                          # P0 加注到 60（幅度 40）
+act(t, A.FOLD)                               # P1 弃牌
+act(t, A.ALL_IN)                             # P2 全下 80（+20）
+act(t, A.ALL_IN)                             # P3 全下 105（再 +25，合计 +45 >= 40）
+p = t.get_current_player()
+check('合计满一次完整加注后可以再加注', p is ps[0] and 'raise' in [a['type'] for a in t.legal_actions(p)], t.legal_actions(p))
+p, r = act(t, A.ALL_IN)
+check('并且可以全下', r['success'] and r['action'] == A.ALL_IN.value and r['amount'] == 940, r)   # 1000 - 已下的 60
+
 # 9. 随机模糊测试：筹码守恒、无负筹码、破产玩家不再发牌
 random.seed(7)
 hands = 0

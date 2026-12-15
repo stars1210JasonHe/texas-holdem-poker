@@ -349,6 +349,13 @@ def _check_legal(t, player, cover):
         assert legal['all_in']['amount'] == max_to
         if not (ok and chips_after == 0):
             problems.append(f'all_in listed but engine accepted={ok} chips_after={chips_after}')
+    elif not t.is_pot_limit:
+        # no limit lists all in unless it would be a raise the player may not make (acted, then faced only
+        # incomplete all-in raises); the engine must refuse it there
+        assert 'raise' not in legal and max_to > t.current_bet and not t.betting_reopened_for(player), legal
+        cover['all_in_closed'] += 1
+        if ok:
+            problems.append('all_in not listed (betting not reopened) but the engine accepted it')
     else:
         cover['all_in_capped'] += 1
         if ok and chips_after == 0:
@@ -363,7 +370,7 @@ def test_legal_actions_match_the_engine(variant):
     real_sleep = time.sleep
     time.sleep = lambda s: None
     cover = dict.fromkeys(['decisions', 'call_all_in', 'pl_cap_binding', 'all_in_for_less', 'raise_closed',
-                           'raise_is_all_in_call', 'all_in_capped'], 0)
+                           'raise_is_all_in_call', 'all_in_capped', 'all_in_closed'], 0)
     try:
         for g in range(20):
             random.seed(7000 + g)
@@ -402,7 +409,7 @@ def test_legal_actions_match_the_engine(variant):
     if variant.betting == 'pot_limit':
         assert cover['pl_cap_binding'] > 0 and cover['all_in_capped'] > 0, cover
     else:
-        assert cover['all_in_capped'] == 0, cover
+        assert cover['all_in_capped'] == 0 and cover['all_in_closed'] > 0, cover
 
 
 # ---------------------------------------------------------------- 5. family registry

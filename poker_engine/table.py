@@ -372,6 +372,13 @@ class Table:
         """最小加注到的总额：当前下注 + 本轮最近一次完整加注的幅度"""
         return self.current_bet + max(self.last_raise_size, self.min_bet())
 
+    def betting_reopened_for(self, player: Player) -> bool:
+        """False when the player has already acted this street and has since faced only incomplete all-in raises
+        (together less than one full raise): betting is not reopened, so the player may only call or fold,
+        whether by a raise or by pushing a larger stack all in."""
+        owe = self.current_bet - player.current_bet
+        return not (player.has_acted and 0 < owe < self.last_raise_size)
+
     @property
     def is_pot_limit(self) -> bool:
         return self.variant.betting == POT_LIMIT
@@ -450,6 +457,11 @@ class Table:
             return done(PlayerAction.CALL, added, f"跟注 ${added}")
 
         if action == PlayerAction.ALL_IN:
+            if max_to > self.current_bet and not self.betting_reopened_for(player):
+                # 全下会超过当前下注 = 一次加注；面对不足额全下的已行动玩家不能加注
+                if strict:
+                    return reject('对方全下不足一次完整加注，您只能跟注或弃牌')
+                return self._execute_action(player, PlayerAction.CALL, 0, strict=False)
             if self.is_pot_limit and max_to > self.pot_limit_cap(player):
                 # 底池限注：筹码超过上限的「全下」不能推全部筹码，按「下注/加注到底池上限」处理
                 action = PlayerAction.RAISE if self.current_bet > 0 else PlayerAction.BET
@@ -472,7 +484,7 @@ class Table:
         elif action == PlayerAction.RAISE:
             minimum = self.min_raise_to()
             # 已行动且只面对不足额全下加注的玩家不能再加注，只能跟注或弃牌
-            if player.has_acted and self.current_bet - player.current_bet < self.last_raise_size and owe > 0:
+            if not self.betting_reopened_for(player):
                 if strict:
                     return reject('对方全下不足一次完整加注，您只能跟注或弃牌')
                 return self._execute_action(player, PlayerAction.CALL, 0, strict=False)
@@ -974,11 +986,12 @@ class Table:
             kind, minimum, reopened = 'bet', self.min_bet(), True
         else:
             kind, minimum = 'raise', self.min_raise_to()
-            reopened = not (player.has_acted and 0 < owe < self.last_raise_size)
+            reopened = self.betting_reopened_for(player)
         if reopened and max_to > self.current_bet:
             actions.append({'type': kind, 'min': min(minimum, max_to),
                             'max': max_to if cap is None else min(cap, max_to)})
-        if cap is None or max_to <= cap:
+        # not reopened: all in only when it is a call for the whole stack (it would otherwise be a raise)
+        if (cap is None or max_to <= cap) and (reopened or max_to <= self.current_bet):
             actions.append({'type': 'all_in', 'amount': max_to})
         return actions
 
