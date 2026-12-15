@@ -1,0 +1,93 @@
+{
+ "args": {
+  "out": "range_o100.json",
+  "variants": "nlhe",
+  "pairs": "expert/river=1/ranges=narrow:expert/river=0",
+  "deals": 20000,
+  "chunks": 40,
+  "seed": 13,
+  "workers": 6,
+  "stack_bb": 100.0
+ },
+ "results": [
+  {
+   "variant": "nlhe",
+   "a": "expert/river=1/ranges=narrow",
+   "b": "expert/river=0",
+   "deals": 20000,
+   "hands": 40000,
+   "bb_per_100": 96.36900000000018,
+   "se": 6.313629112885794,
+   "ci95": [
+    83.99428693874403,
+    108.74371306125634
+   ],
+   "sd_per_deal_bb": 17.857639838473403,
+   "unfinished_hands": 0,
+   "chip_errors": 0,
+   "profile": "default",
+   "cpu_seconds": 5830.734203800035,
+   "allin_adjusted": {
+    "bb_per_100": 92.60352525252567,
+    "se": 6.45695448041924,
+    "ci95": [
+     79.94789447090396,
+     105.25915603414738
+    ],
+    "sd_per_deal_bb": 18.263025195669222,
+    "hands_adjusted": 942
+   },
+   "expert_decisions": {
+    "a": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 41241,
+     "advanced": 38796,
+     "river_solver": 12997,
+     "river_solver_fail": 0,
+     "river_no_line": 0,
+     "river_unmapped": 0,
+     "river_capped": 0,
+     "river_solves": 12514,
+     "river_narrowed": 12997,
+     "river_narrow_empty": 0,
+     "river_narrow_skip": 0
+    },
+    "b": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 41205,
+     "advanced": 51963,
+     "river_solver": 0,
+     "river_solver_fail": 0,
+     "river_no_line": 0,
+     "river_unmapped": 0,
+     "river_capped": 0,
+     "river_solves": 0,
+     "river_narrowed": 0,
+     "river_narrow_empty": 0,
+     "river_narrow_skip": 0
+    }
+   },
+   "hands_per_second": 6.860199522374215,
+   "river_solve_seconds": {
+    "a": {
+     "n": 12514,
+     "median": 0.08516940000117756,
+     "p95": 0.41994947002094696,
+     "max": 0.8588585999677889,
+     "sum": 1596.1349719979335
+    }
+   },
+   "river_range_seconds": {
+    "a": {
+     "n": 12997,
+     "median": 0.031582600029651076,
+     "p95": 0.4464773199870251,
+     "max": 0.9697700999677181,
+     "sum": 2454.1489075967693
+    }
+   }
+  }
+ ]
+}

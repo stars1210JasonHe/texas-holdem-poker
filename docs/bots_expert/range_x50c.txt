@@ -1,0 +1,4 @@
+nlhe       expert/river=1 vs intermediate    +75.1 bb/100  95% CI [+66.1, +84.1]  (40000 hands, sd/deal 13.0 bb, unfinished 0, chip errors 0, cpu 4188s)  [all-in adjusted +74.9 [+65.5, +84.3], sd 13.6, 1461 hands]
+           expert decisions: {'a': {'pushfold_sb': 0, 'pushfold_bb': 0, 'preflop_table': 22195, 'advanced': 105046, 'river_solver': 10729, 'river_solver_fail': 0, 'river_no_line': 14659, 'river_unmapped': 1, 'river_capped': 0, 'river_solves': 10674, 'river_narrowed': 0, 'river_narrow_empty': 0, 'river_narrow_skip': 0}}
+           river solves (a): 10674, wall s median 0.079 p95 0.258 max 0.502
+           9.6 hands/s per worker

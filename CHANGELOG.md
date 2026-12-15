@@ -6,6 +6,20 @@ This file records the changes made in this fork relative to the upstream reposit
 
 ---
 
+## 2026-12-15 — 专家机器人河牌求解：按翻牌/转牌行动收窄范围（默认关闭） / EXPERT river solve: ranges narrowed by the flop and turn actions (off by default)
+
+按 `docs/bots_expert/EXPECTED_RANGE.md` 的预注册实现并验收，结果见 `docs/bots_expert/RESULTS_RANGE.md`。 Implements and tests the pre-registration in `docs/bots_expert/EXPECTED_RANGE.md`; results in `docs/bots_expert/RESULTS_RANGE.md`.
+
+### 新增 / Added
+- `poker_engine/river_ranges.py`：河牌求解前，用双方翻牌、转牌的实际行动（按高级机器人的翻牌/转牌规则与 `bot_thresholds.json` 的阈值计算似然）逐手组合调整范围权重。 Before the river solve, every combo's weight is multiplied by the likelihood of its owner's flop and turn actions under ADVANCED's flop/turn rule (thresholds from `bot_thresholds.json`).
+- 设置 / settings: `POKER_EXPERT_RIVER_RANGES=chart|narrow`（默认 chart / default chart），`POKER_RANGE_FLOOR`（默认 0.02）；测试台选项 / bench option `expert/ranges=chart|narrow|scrambled`。
+- 机器人也统计自己的行动（与对手统计相同），供收窄使用；不改变任何策略（golden master 不变）。 A bot also keeps its own opponent-style counts (used by the narrowing; no strategy change, golden master unchanged).
+
+### 验收 / Acceptance
+- 两条预注册门槛均通过（N-50 +25.3 [+18.6, +32.1]，N-100 +59.6 [+48.7, +70.6]，O-50 +31.3 [+24.5, +38.2]，O-100 +96.4 [+84.0, +108.7]），但这些都是专家对专家：对手的翻牌/转牌打法正是模型假设的打法。对中级机器人（探索性、非门槛）收窄相对图表范围的收益为 +2.8 [-10.3, +15.8]，与 0 无法区分。 Both pre-registered bars pass, but every arm is expert vs expert, i.e. the opponent plays exactly the model the narrowing assumes. Against intermediate (exploratory, outside the bars) the gain over the chart ranges was +2.8 [-10.3, +15.8], not distinguishable from 0.
+- 因此默认值不变（河牌求解默认关闭，范围默认 chart），是否默认开启交由项目负责人决定。 The defaults are therefore unchanged (river solve off, ranges chart); whether to turn it on by default is left to the project owner.
+- 负对照 C-range（在错误的翻牌/转牌上收窄）未低于 0：+4.6 [-1.8, +11.1]。 The C-range negative control (narrowing on a wrong flop/turn) did not come out below 0: +4.6 [-1.8, +11.1].
+
 ## 2026-12-15 — 牌型分析面板：精确摊牌胜率与 outs / Exact showdown equity and outs on the analysis panel
 
 按 `docs/EXPECTED_EQUITY.md` 的预注册实现（只改面板，机器人不变）。 Implements the pre-registration in `docs/EXPECTED_EQUITY.md` (panel only; bots unchanged).

@@ -1,0 +1,5 @@
+nlhe       expert/river=1/ranges=narrow vs expert/river=0    +31.3 bb/100  95% CI [+24.5, +38.2]  (40000 hands, sd/deal 9.9 bb, unfinished 0, chip errors 0, cpu 4272s)  [all-in adjusted +32.2 [+25.2, +39.2], sd 10.2, 1649 hands]
+           expert decisions: {'a': {'pushfold_sb': 0, 'pushfold_bb': 0, 'preflop_table': 40320, 'advanced': 32556, 'river_solver': 10420, 'river_solver_fail': 0, 'river_no_line': 0, 'river_unmapped': 0, 'river_capped': 0, 'river_solves': 10045, 'river_narrowed': 10420, 'river_narrow_empty': 0, 'river_narrow_skip': 0}, 'b': {'pushfold_sb': 0, 'pushfold_bb': 0, 'preflop_table': 40300, 'advanced': 43245, 'river_solver': 0, 'river_solver_fail': 0, 'river_no_line': 0, 'river_unmapped': 0, 'river_capped': 0, 'river_solves': 0, 'river_narrowed': 0, 'river_narrow_empty': 0, 'river_narrow_skip': 0}}
+           river solves (a): 10045, wall s median 0.045 p95 0.222 max 0.462
+           range narrowing (a): 10420 decisions, wall s median 0.290 p95 0.453 max 0.951
+           9.4 hands/s per worker

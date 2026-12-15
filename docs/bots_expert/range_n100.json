@@ -1,0 +1,100 @@
+{
+ "args": {
+  "out": "range_n100.json",
+  "variants": "nlhe",
+  "pairs": "expert/river=1/ranges=narrow:expert/river=1",
+  "deals": 20000,
+  "chunks": 40,
+  "seed": 13,
+  "workers": 6,
+  "stack_bb": 100.0
+ },
+ "results": [
+  {
+   "variant": "nlhe",
+   "a": "expert/river=1/ranges=narrow",
+   "b": "expert/river=1",
+   "deals": 20000,
+   "hands": 40000,
+   "bb_per_100": 59.645750000000284,
+   "se": 5.598480351797005,
+   "ci95": [
+    48.67272851047815,
+    70.61877148952242
+   ],
+   "sd_per_deal_bb": 15.834893684381242,
+   "unfinished_hands": 0,
+   "chip_errors": 0,
+   "profile": "default",
+   "cpu_seconds": 7545.588142000081,
+   "allin_adjusted": {
+    "bb_per_100": 61.04363257575783,
+    "se": 5.710302084596212,
+    "ci95": [
+     49.851440489949255,
+     72.23582466156641
+    ],
+    "sd_per_deal_bb": 16.15117330656664,
+    "hands_adjusted": 830
+   },
+   "expert_decisions": {
+    "a": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 41158,
+     "advanced": 38988,
+     "river_solver": 13094,
+     "river_solver_fail": 0,
+     "river_no_line": 0,
+     "river_unmapped": 0,
+     "river_capped": 0,
+     "river_solves": 12759,
+     "river_narrowed": 13094,
+     "river_narrow_empty": 0,
+     "river_narrow_skip": 0
+    },
+    "b": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 41140,
+     "advanced": 39026,
+     "river_solver": 13408,
+     "river_solver_fail": 0,
+     "river_no_line": 0,
+     "river_unmapped": 0,
+     "river_capped": 0,
+     "river_solves": 13408,
+     "river_narrowed": 0,
+     "river_narrow_empty": 0,
+     "river_narrow_skip": 0
+    }
+   },
+   "hands_per_second": 5.301110960105669,
+   "river_solve_seconds": {
+    "a": {
+     "n": 12759,
+     "median": 0.08370979997562245,
+     "p95": 0.42417501003947106,
+     "max": 0.7259627999737859,
+     "sum": 1639.4510537998867
+    },
+    "b": {
+     "n": 13408,
+     "median": 0.09172110000508837,
+     "p95": 0.40386104001372586,
+     "max": 0.6404147999710403,
+     "sum": 1819.9406783989398
+    }
+   },
+   "river_range_seconds": {
+    "a": {
+     "n": 13094,
+     "median": 0.03024784999433905,
+     "p95": 0.45778085999481816,
+     "max": 0.7551724000368267,
+     "sum": 2556.0926623042906
+    }
+   }
+  }
+ ]
+}

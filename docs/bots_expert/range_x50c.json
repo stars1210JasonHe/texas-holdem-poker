@@ -1,0 +1,70 @@
+{
+ "args": {
+  "out": "range_x50c.json",
+  "variants": "nlhe",
+  "pairs": "expert/river=1:intermediate",
+  "deals": 20000,
+  "chunks": 40,
+  "seed": 13,
+  "workers": 6,
+  "stack_bb": 50.0
+ },
+ "results": [
+  {
+   "variant": "nlhe",
+   "a": "expert/river=1",
+   "b": "intermediate",
+   "deals": 20000,
+   "hands": 40000,
+   "bb_per_100": 75.07137499999928,
+   "se": 4.600953587937071,
+   "ci95": [
+    66.05350596764262,
+    84.08924403235594
+   ],
+   "sd_per_deal_bb": 13.013461927819518,
+   "unfinished_hands": 0,
+   "chip_errors": 0,
+   "profile": "default",
+   "cpu_seconds": 4187.505026999977,
+   "allin_adjusted": {
+    "bb_per_100": 74.92683712121165,
+    "se": 4.796158026057048,
+    "ci95": [
+     65.52636739013984,
+     84.32730685228346
+    ],
+    "sd_per_deal_bb": 13.565583455468898,
+    "hands_adjusted": 1461
+   },
+   "expert_decisions": {
+    "a": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 22195,
+     "advanced": 105046,
+     "river_solver": 10729,
+     "river_solver_fail": 0,
+     "river_no_line": 14659,
+     "river_unmapped": 1,
+     "river_capped": 0,
+     "river_solves": 10674,
+     "river_narrowed": 0,
+     "river_narrow_empty": 0,
+     "river_narrow_skip": 0
+    }
+   },
+   "hands_per_second": 9.552227338735136,
+   "river_solve_seconds": {
+    "a": {
+     "n": 10674,
+     "median": 0.07930285000475124,
+     "p95": 0.25823621500458105,
+     "max": 0.5023722000187263,
+     "sum": 1143.521948798967
+    }
+   },
+   "river_range_seconds": {}
+  }
+ ]
+}
