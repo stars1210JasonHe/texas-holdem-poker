@@ -747,9 +747,11 @@
         syncBetSlider();
         document.getElementById('betAmount').focus();
         document.getElementById('betAmount').placeholder = '输入加注金额';
-        // 设置最小加注额
+        // 设置最小加注额：优先用服务端合法动作里的下限（筹码不足一次最小加注时就是全下金额）
         if (currentTableState) {
-            const minRaise = currentTableState.min_raise_to || currentTableState.current_bet + currentTableState.big_blind;
+            const sizing = sizingFor(myPlayerId);
+            const minRaise = sizing ? sizing.min
+                : (currentTableState.min_raise_to || currentTableState.current_bet + currentTableState.big_blind);
             document.getElementById('betAmount').min = minRaise;
             document.getElementById('betAmount').placeholder = `最小加注: $${minRaise}`;
         }
@@ -817,6 +819,21 @@
             callAmountSpan.textContent = callAmount;
             betBtn.classList.add('hidden');
             raiseBtn.classList.remove('hidden');
+        }
+
+        // 服务端的合法动作优先：没有下注/加注项（例如已行动后只面对不足额全下）就不显示下注/加注按钮；
+        // 没有全下项就不显示全下，除非底池限注下它是「下满底池」（服务端把它当作加注到上限）
+        const legal = legalActionsFor(myPlayerId);
+        if (legal) {
+            const sizing = legal.find(a => a.type === 'raise' || a.type === 'bet');
+            if (!sizing) {
+                betBtn.classList.add('hidden');
+                raiseBtn.classList.add('hidden');
+            }
+            const potCapsAllin = potMax !== null && me && potMax < me.chips + me.current_bet && sizing;
+            if (!legal.some(a => a.type === 'all_in') && !potCapsAllin) {
+                allinBtn.classList.add('hidden');
+            }
         }
     }
 
