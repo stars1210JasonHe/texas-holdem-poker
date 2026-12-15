@@ -24,7 +24,21 @@ A side of a pair is a level name, optionally with options after slashes (EXPERT 
     expert/ranges=narrow   the river solve's ranges narrowed by the flop and turn actions
                            (docs/bots_expert/EXPECTED_RANGE.md); ranges=chart (the default) the preflop-chart
                            ranges; ranges=scrambled the C-range negative control (narrowed on a wrong flop/turn)
+    expert/sixmax=1        6-max: read the 6-max preflop charts and solve 6-max rivers with two live players
+                           (docs/bots_expert/EXPECTED_MULTIWAY.md); sixmax=0 off (the default: POKER_EXPERT_6MAX)
 The chunk seeds depend on the full side strings, so `expert` and `expert/switch=20` get different deals.
+
+--seats 6 (docs/bots_expert/EXPECTED_MULTIWAY.md): 6-max paired replay of one hero seat. Each --pairs item is
+TREATMENT[+TREATMENT...]:CONTROL and --field is the side spec of the five other seats. A deal is one seed played with
+the hero in seat s and in seat s+3 (s = deal index mod 3; seat 0 is the button), once in the control world and once
+in each treatment world, from the same global random seed and the same opponent-model memory (a snapshot after
+--warmup unscored hands, restored before every hand). Per deal and treatment x = sum over the two hands of
+(treatment hero net - control hero net) in bb; bb/100 = 50 mean(x) per 100 hero hands, 95% CI mean +- 1.96 x 50 x
+sd / sqrt(deals). Treatment worlds are played only for hands where the control hero faced a river decision with two
+live players (unless --replay-all), so a treatment may then differ from the control only in the river options;
+every --verify-every-th deal is played in all worlds and a hand without such a decision must match the control
+exactly (pairing_mismatches). Chunk seeds depend on the variant, field and control, not on the treatments, so all
+treatments of a run play the same deals and their differences are reported paired.
 
 Reported, not used for any pass/fail (new, untested estimator): `allin_adjusted`, the same bb/100 with an all-in
 EV adjustment (a control variate). When both players are all in before the river (no more betting possible), the
@@ -34,6 +48,7 @@ first-named side, m = the smaller total investment this hand, equity from poker_
 """
 import argparse
 import contextlib
+import copy
 import io
 import json
 import math
@@ -56,11 +71,16 @@ def make_bot(player_id, name, spec, stack):
     from poker_engine.bot import Bot, BotLevel
     level, *opts = spec.split('/')
     bot = Bot(player_id, name, stack, BotLevel(level))
+    permuted = None
     for opt in opts:
         key, _, value = opt.partition('=')
-        if level != 'expert' or key not in ('switch', 'permuted', 'river', 'ranges'):
+        if level != 'expert' or key not in ('switch', 'permuted', 'river', 'ranges', 'sixmax'):
             raise ValueError(f'unknown option {opt!r} for {level}')
-        if key == 'switch':
+        if key == 'sixmax':
+            if value not in ('0', '1'):
+                raise ValueError(f'sixmax={value!r}: use 0 or 1')
+            bot.expert_sixmax = value == '1'
+        elif key == 'switch':
             bot.expert_switch_bb = float(value)
         elif key == 'river':
             modes = {'1': 'on', '0': 'off', 'scrambled': 'scrambled'}
@@ -72,8 +92,12 @@ def make_bot(player_id, name, spec, stack):
                 raise ValueError(f'ranges={value!r}: use chart, narrow or scrambled')
             bot.expert_river_ranges = value
         else:
-            from poker_engine import expert_tables
-            bot.expert_tables = expert_tables.ExpertTables(permutation=expert_tables.permutation(int(value)))
+            permuted = int(value)
+    if permuted is not None:
+        from poker_engine import expert_tables
+        extra = expert_tables.sixmax_dirs() if bot.expert_sixmax else None
+        bot.expert_tables = expert_tables.ExpertTables(permutation=expert_tables.permutation(permuted),
+                                                       extra_dirs=extra)
     return bot
 
 
@@ -164,6 +188,232 @@ def run_chunk(variant_name, level_a, level_b, deals, seed, chunk, stack_bb=100):
             'seconds': time.perf_counter() - t0}
 
 
+# ---------- 6 seats: paired replay of one hero seat (docs/bots_expert/EXPECTED_MULTIWAY.md) ----------
+
+SEATS6 = 6
+RIVER_ONLY_OPTIONS = ('river', 'ranges')
+
+
+def _spec_options(spec):
+    level, *opts = spec.split('/')
+    return level, {k: v for k, _, v in (o.partition('=') for o in opts)}
+
+
+def check_river_only(treatment, control):
+    """Without --replay-all a treatment may differ from the control only in the river options: hands are replayed
+    only where the control hero faced a two-player river decision, so anything that changes earlier play would be
+    missed."""
+    lt, ot = _spec_options(treatment)
+    lc, oc = _spec_options(control)
+    rest = lambda o: {k: v for k, v in o.items() if k not in RIVER_ONLY_OPTIONS}
+    if lt != lc or rest(ot) != rest(oc):
+        raise ValueError(f'{treatment!r} differs from {control!r} in more than the river options '
+                         f'({", ".join(RIVER_ONLY_OPTIONS)}); use --replay-all')
+
+
+def _world(hero_spec, field_spec, stack):
+    hero = make_bot('h', 'H', hero_spec, stack)
+    return hero, [make_bot(f'f{i}', f'F{i}', field_spec, stack) for i in range(1, SEATS6)]
+
+
+def _seating(hero, field, seat):
+    """Seat 0 is the button of the hand; the hero sits in `seat`, the field fills the other seats in order."""
+    order = list(field)
+    order.insert(seat, hero)
+    return order
+
+
+def _memory(bots):
+    return {b.id: (copy.deepcopy(b.opponent_patterns), dict(b.session_stats)) for b in bots}
+
+
+def _restore(bots, memory):
+    for b in bots:
+        patterns, session = memory[b.id]
+        b.opponent_patterns = copy.deepcopy(patterns)
+        b.session_stats = dict(session)
+
+
+def _probe_rivers(hero, seen):
+    """Count the hero's river decisions by number of live players (wraps its decide_action; no effect on play)."""
+    from poker_engine import river_solver
+    decide = hero.decide_action
+
+    def decide_action(game_state):
+        if len(game_state.get('community_cards') or []) == 5:
+            seen['river'] += 1
+            live = sum(p.status in river_solver.LIVE for p in game_state.get('hand_players') or [])
+            if live == 2:
+                seen['hu'] += 1
+            elif live >= 3:
+                seen['multiway'] += 1
+        return decide(game_state)
+    hero.decide_action = decide_action
+
+
+def _play6(variant, seating, hand_seed, stack):
+    """One 6-handed hand from a fixed global random seed; returns (net chips by id, finished, action log)."""
+    from poker_engine.table import Table, GameStage
+    t = Table('bench', 'bench', BB // 2, BB, SEATS6, stack, variant=variant)
+    with contextlib.redirect_stdout(io.StringIO()):
+        for bot in seating:
+            bot.chips = stack
+            t.add_player(bot)
+        random.seed(hand_seed)
+        t.start_new_hand()
+        guard = 0
+        while t.game_stage != GameStage.FINISHED and guard < 60:
+            guard += 1
+            t.process_bot_actions()
+        finished = t.game_stage == GameStage.FINISHED
+    return {b.id: b.chips - stack for b in seating}, finished, [dict(e) for e in t.hand_actions]
+
+
+def _reset_counters(bot):
+    for k in bot.expert_stats:
+        bot.expert_stats[k] = 0
+    bot.river_solve_times.clear()
+    bot.river_range_times.clear()
+
+
+def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, stack_bb=100, warmup=100,
+               verify_every=10, replay_all=False):
+    """One chunk of a 6-seat run. A deal = one seed played with the hero in seat s and in seat s+3 (s = deal index
+    mod 3), once per world (control, then each treatment), each hand from the same global random seed and the same
+    opponent-model memory (a snapshot taken after `warmup` unscored control-world hands, restored before every
+    hand). Treatment worlds are played only where the control hero faced a river decision with two live players
+    (river_solver.river_context), or on every `verify_every`-th deal (or always with replay_all); a hand that is
+    played without such a decision must equal the control hand exactly (net chips and action log), else it is a
+    pairing mismatch. Per deal and treatment: x = sum over the 2 hands of (treatment hero net - control hero net)
+    in bb."""
+    time.sleep = lambda s: None
+    from poker_engine.variant import Variant
+    from poker_engine import bot_thresholds
+    if not replay_all:
+        for tr in treatments:
+            check_river_only(tr, control)
+    variant = Variant.by_name(variant_name)
+    stack = int(round(stack_bb * BB))
+    chunk_seed = seed * 1_000_003 + chunk * 7919 + zlib.crc32(f'{variant_name}:6max:{field}:{control}'.encode())
+    rng = random.Random(chunk_seed)
+    worlds = [_world(control, field, stack)] + [_world(tr, field, stack) for tr in treatments]
+    c_hero, c_field = worlds[0]
+    seen = {'river': 0, 'hu': 0, 'multiway': 0}
+    _probe_rivers(c_hero, seen)
+    t0 = time.perf_counter()
+    for w in range(warmup):
+        _play6(variant, _seating(c_hero, c_field, w % SEATS6), rng.randrange(1 << 30), stack)
+    memory = _memory([c_hero] + c_field)
+    for hero, fld in worlds:
+        for b in [hero] + fld:
+            _reset_counters(b)
+    n_worlds = len(worlds)
+    x = [[] for _ in treatments]
+    unfinished, chip_errors = [0] * n_worlds, [0] * n_worlds
+    played, checked, mismatches = [0] * n_worlds, [0] * n_worlds, [0] * n_worlds
+    exposure = {'hero_hands': 0, 'hero_river_decisions': 0, 'hero_river_two_live': 0, 'hero_river_three_plus': 0,
+                'hands_with_two_live_river_decision': 0}
+    for i in range(deals):
+        hand_seed = rng.randrange(1 << 30)
+        verify = replay_all or (verify_every > 0 and i % verify_every == 0)
+        sums = [0.0] * len(treatments)
+        for seat in (i % 3, i % 3 + 3):
+            _restore([c_hero] + c_field, memory)
+            for k in seen:
+                seen[k] = 0
+            cnet, cfin, clog = _play6(variant, _seating(c_hero, c_field, seat), hand_seed, stack)
+            played[0] += 1
+            unfinished[0] += not cfin
+            chip_errors[0] += sum(cnet.values()) != 0
+            exposure['hero_hands'] += 1
+            exposure['hero_river_decisions'] += seen['river']
+            exposure['hero_river_two_live'] += seen['hu']
+            exposure['hero_river_three_plus'] += seen['multiway']
+            eligible = seen['hu'] > 0
+            exposure['hands_with_two_live_river_decision'] += eligible
+            if not (eligible or verify):
+                continue                      # every treatment world plays this hand exactly as the control: 0
+            for k in range(1, n_worlds):
+                hero, fld = worlds[k]
+                _restore([hero] + fld, memory)
+                net, fin, log = _play6(variant, _seating(hero, fld, seat), hand_seed, stack)
+                played[k] += 1
+                unfinished[k] += not fin
+                chip_errors[k] += sum(net.values()) != 0
+                if not eligible:
+                    checked[k] += 1
+                    mismatches[k] += (net != cnet or log != clog)
+                sums[k - 1] += (net['h'] - cnet['h']) / BB
+        for k in range(len(treatments)):
+            x[k].append(sums[k])
+    return {'key': (variant_name, tuple(treatments), control, field), 'x': x, 'unfinished': unfinished,
+            'chip_errors': chip_errors, 'played': played, 'checked': checked, 'mismatches': mismatches,
+            'exposure': exposure,
+            'expert_stats': [dict(h.expert_stats) for h, _ in worlds],
+            'river_solve_seconds': [list(h.river_solve_times) for h, _ in worlds],
+            'river_range_seconds': [list(h.river_range_times) for h, _ in worlds],
+            'profile': bot_thresholds.source(), 'seconds': time.perf_counter() - t0}
+
+
+def _times(ts):
+    return {'n': len(ts), 'median': _quantile(ts, 0.5), 'p95': _quantile(ts, 0.95), 'max': max(ts),
+            'sum': sum(ts)} if ts else None
+
+
+def summarize6(variant_name, treatments, control, field, chunks):
+    """One result per treatment (vs the control) and one per pair of treatments (paired: same deals)."""
+    out = []
+    seconds = sum(c['seconds'] for c in chunks)
+    hands = sum(sum(c['played']) for c in chunks)
+    exposure = {}
+    for c in chunks:
+        for k, v in c['exposure'].items():
+            exposure[k] = exposure.get(k, 0) + v
+    def stats_of(w):
+        s = {}
+        for c in chunks:
+            for k, v in c['expert_stats'][w].items():
+                s[k] = s.get(k, 0) + v
+        return s
+    per_deal = [[v for c in chunks for v in c['x'][k]] for k in range(len(treatments))]
+    for k, tr in enumerate(treatments):
+        xs = per_deal[k]
+        per100, se100, sd = _mean_ci(xs)
+        w = k + 1
+        out.append({'variant': variant_name, 'seats': SEATS6, 'a': tr, 'b': control, 'field': field,
+                    'deals': len(xs), 'hero_hands': 2 * len(xs), 'bb_per_100': per100, 'se': se100,
+                    'ci95': [per100 - 1.96 * se100, per100 + 1.96 * se100], 'sd_per_deal_bb': sd,
+                    'unfinished_hands': sum(c['unfinished'][0] + c['unfinished'][w] for c in chunks),
+                    'chip_errors': sum(c['chip_errors'][0] + c['chip_errors'][w] for c in chunks),
+                    'hands_played': {'control': sum(c['played'][0] for c in chunks),
+                                     'treatment': sum(c['played'][w] for c in chunks)},
+                    'pairing_checked_hands': sum(c['checked'][w] for c in chunks),
+                    'pairing_mismatches': sum(c['mismatches'][w] for c in chunks),
+                    'exposure': exposure, 'profile': chunks[0]['profile'],
+                    'expert_decisions': {'a': stats_of(w), 'b': stats_of(0)},
+                    'river_solve_seconds': {s: t for s, t in
+                                            (('a', _times([x for c in chunks for x in c['river_solve_seconds'][w]])),)
+                                            if t},
+                    'river_range_seconds': {s: t for s, t in
+                                            (('a', _times([x for c in chunks for x in c['river_range_seconds'][w]])),)
+                                            if t},
+                    'cpu_seconds': seconds, 'hands_per_second': hands / seconds if seconds > 0 else None,
+                    'per_deal': xs})
+    diffs = []
+    for i in range(len(treatments)):
+        for j in range(i + 1, len(treatments)):
+            d = [a - b for a, b in zip(per_deal[i], per_deal[j])]
+            per100, se100, sd = _mean_ci(d)
+            diffs.append({'a': treatments[i], 'minus': treatments[j], 'field': field, 'deals': len(d),
+                          'bb_per_100': per100, 'se': se100, 'ci95': [per100 - 1.96 * se100, per100 + 1.96 * se100],
+                          'sd_per_deal_bb': sd})
+    return out, diffs
+
+
+def _job6(args):
+    return run_chunk6(*args)
+
+
 def _quantile(xs, q):
     xs = sorted(xs)
     if not xs:
@@ -238,7 +488,17 @@ def main():
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--workers', type=int, default=6)
     ap.add_argument('--stack-bb', type=float, default=100, help='both stacks are reset to this many big blinds')
+    ap.add_argument('--seats', type=int, default=2, choices=(2, SEATS6),
+                    help='2: heads-up duplicate (default); 6: 6-max paired replay of one hero seat')
+    ap.add_argument('--field', default=None, help='6 seats: side spec of the five other seats')
+    ap.add_argument('--warmup', type=int, default=100, help='6 seats: unscored hands per chunk before the snapshot')
+    ap.add_argument('--verify-every', type=int, default=10,
+                    help='6 seats: every n-th deal is played in all worlds (pairing check); 0 = never')
+    ap.add_argument('--replay-all', action='store_true',
+                    help='6 seats: play every hand in every world (any treatment allowed)')
     a = ap.parse_args()
+    if a.seats == SEATS6:
+        return main6(a)
     pairs = [(v, *p.split(':')) for v in a.variants.split(',') for p in a.pairs.split(',')]
     for _, la, lb in pairs:
         make_bot('x', 'X', la, STACK), make_bot('y', 'Y', lb, STACK)       # reject a bad spec before any work
@@ -269,6 +529,58 @@ def main():
             print(f'{"":10} {r["hands_per_second"]:.1f} hands/s per worker', flush=True)
     with open(a.out, 'w', encoding='utf-8', newline='\n') as f:
         json.dump({'args': vars(a), 'results': results}, f, indent=1)
+
+
+def main6(a):
+    """--seats 6: each --pairs item is TREATMENT[+TREATMENT...]:CONTROL; the field is --field."""
+    if not a.field:
+        raise SystemExit('--seats 6 needs --field')
+    runs = []
+    for v in a.variants.split(','):
+        for item in a.pairs.split(','):
+            tr, control = item.split(':')
+            runs.append((v, tuple(tr.split('+')), control))
+    for _, trs, control in runs:                     # reject a bad spec before any work
+        for spec in trs + (control, a.field):
+            make_bot('x', 'X', spec, STACK)
+        if not a.replay_all:
+            for tr in trs:
+                check_river_only(tr, control)
+    per = a.deals // a.chunks
+    jobs = [(v, trs, control, a.field, per, a.seed, c, a.stack_bb, a.warmup, a.verify_every, a.replay_all)
+            for (v, trs, control) in runs for c in range(a.chunks)]
+    with ProcessPoolExecutor(a.workers) as pool:
+        chunks = list(pool.map(_job6, jobs))
+    results, diffs = [], []
+    for (v, trs, control) in runs:
+        rs, ds = summarize6(v, trs, control, a.field, [c for c in chunks if c['key'] == (v, trs, control, a.field)])
+        results += rs
+        diffs += ds
+        ex = rs[0]['exposure']
+        print(f'{v:10} 6 seats, field {a.field}, control {control}: hero hands {ex["hero_hands"]}, hero river '
+              f'decisions {ex["hero_river_decisions"]} (two live {ex["hero_river_two_live"]}, three or more '
+              f'{ex["hero_river_three_plus"]}), hands replayed for a two-live river decision '
+              f'{ex["hands_with_two_live_river_decision"]}', flush=True)
+        for r in rs:
+            print(f'{v:10} {r["a"]:>30} vs {r["b"]:<22} {r["bb_per_100"]:+8.1f} bb/100  '
+                  f'95% CI [{r["ci95"][0]:+.1f}, {r["ci95"][1]:+.1f}]  ({r["deals"]} deals, {r["hero_hands"]} hero '
+                  f'hands, sd/deal {r["sd_per_deal_bb"]:.2f} bb, unfinished {r["unfinished_hands"]}, chip errors '
+                  f'{r["chip_errors"]}, pairing mismatches {r["pairing_mismatches"]} of '
+                  f'{r["pairing_checked_hands"]} checked hands)', flush=True)
+            print(f'{"":10} expert decisions: {r["expert_decisions"]}', flush=True)
+            for name, key in (('river solves', 'river_solve_seconds'), ('range narrowing', 'river_range_seconds')):
+                st = r[key].get('a')
+                if st:
+                    print(f'{"":10} {name} (a): {st["n"]}, wall s median {st["median"]:.3f} p95 {st["p95"]:.3f} '
+                          f'max {st["max"]:.3f}', flush=True)
+        for d in ds:
+            print(f'{v:10} paired difference {d["a"]} minus {d["minus"]}: {d["bb_per_100"]:+.1f} bb/100  '
+                  f'95% CI [{d["ci95"][0]:+.1f}, {d["ci95"][1]:+.1f}]  (sd/deal {d["sd_per_deal_bb"]:.2f} bb)',
+                  flush=True)
+        if rs[0]['hands_per_second']:
+            print(f'{"":10} {rs[0]["hands_per_second"]:.1f} hands/s per worker (all worlds)', flush=True)
+    with open(a.out, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump({'args': vars(a), 'results': results, 'differences': diffs}, f, indent=1)
 
 
 if __name__ == '__main__':

@@ -13,6 +13,11 @@ to load as absent (and says so once on stdout), so a bad data file cannot stop a
 Settings (environment):
   POKER_EXPERT_SWITCH_BB   SB first-in push/fold applies at effective stacks <= this many big blinds (default 0 = off)
   POKER_EXPERT_DATA_DIR    directory holding the files above (default poker_engine/data)
+  POKER_EXPERT_6MAX        1 = EXPERT also reads the 6-max preflop charts shipped in <data dir>/6max/ (used in hands
+                           dealt to exactly 6 players) and, when the river solve is on, solves 6-max rivers with two
+                           live players (poker_engine/river_solver.py; docs/bots_expert/EXPECTED_MULTIWAY.md).
+                           Default 0: the 6max/ folder is not read. A 6max file placed in the data dir itself is read
+                           as before, whatever this setting says.
 """
 import json
 import math
@@ -22,6 +27,7 @@ import re
 from typing import Dict, List, Optional, Sequence, Tuple
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
+SIXMAX_SUBDIR = '6max'      # the shipped 6-max charts, read only with POKER_EXPERT_6MAX=1
 DEFAULT_SWITCH_BB = 0.0   # SB push/fold off by default: pre-registered switch rule, docs/bots_expert/RESULTS.md
 RANKS = '23456789TJQKA'
 GAMES = ('hu', '6max')
@@ -148,8 +154,11 @@ class ExpertTables:
     """Loads the EXPERT data files lazily. `permutation` (a list of 169 class indices) remaps every lookup:
     class i reads the row of class permutation[i] (the negative control of docs/bots_expert/EXPECTED.md)."""
 
-    def __init__(self, data_dir: Optional[str] = None, permutation: Optional[Sequence[int]] = None):
+    def __init__(self, data_dir: Optional[str] = None, permutation: Optional[Sequence[int]] = None,
+                 extra_dirs: Optional[Sequence[str]] = None):
         self.data_dir = data_dir or os.environ.get('POKER_EXPERT_DATA_DIR') or DATA_DIR
+        # further folders searched for preflop tables after data_dir (a depth found in data_dir wins)
+        self.extra_dirs = list(extra_dirs or [])
         if permutation is not None and sorted(permutation) != list(range(169)):
             raise ValueError('permutation must be a permutation of 0..168')
         self.permutation = list(permutation) if permutation is not None else None
@@ -157,6 +166,7 @@ class ExpertTables:
         self._pushfold_failed = False
         self._preflop: Dict[Tuple[str, int], Optional[Dict]] = {}
         self._depths: Optional[Dict[str, List[int]]] = None
+        self._paths: Dict[Tuple[str, int], str] = {}
 
     def _row(self, idx: int) -> int:
         return self.permutation[idx] if self.permutation is not None else idx
@@ -185,14 +195,16 @@ class ExpertTables:
     def depths(self) -> Dict[str, List[int]]:
         if self._depths is None:
             self._depths = {g: [] for g in GAMES}
-            try:
-                names = os.listdir(self.data_dir)
-            except OSError:
-                names = []
-            for name in names:
-                m = PREFLOP_FILE.match(name)
-                if m:
-                    self._depths[m.group(1)].append(int(m.group(2)))
+            for folder in [self.data_dir] + self.extra_dirs:
+                try:
+                    names = os.listdir(folder)
+                except OSError:
+                    names = []
+                for name in names:
+                    m = PREFLOP_FILE.match(name)
+                    if m and (m.group(1), int(m.group(2))) not in self._paths:
+                        self._paths[(m.group(1), int(m.group(2)))] = os.path.join(folder, name)
+                        self._depths[m.group(1)].append(int(m.group(2)))
             for g in GAMES:
                 self._depths[g].sort()
         return self._depths
@@ -207,7 +219,7 @@ class ExpertTables:
             return None
         key = (game, depth)
         if key not in self._preflop:
-            path = os.path.join(self.data_dir, f'preflop_{game}_{depth}bb.json')
+            path = self._paths.get(key) or os.path.join(self.data_dir, f'preflop_{game}_{depth}bb.json')
             try:
                 with open(path, encoding='utf-8') as f:
                     self._preflop[key] = validate_preflop(json.load(f), game, depth)
@@ -250,6 +262,7 @@ class ExpertTables:
 
 
 _default: Optional[ExpertTables] = None
+_default_6max: Optional[ExpertTables] = None
 
 
 def default() -> ExpertTables:
@@ -257,6 +270,24 @@ def default() -> ExpertTables:
     if _default is None:
         _default = ExpertTables()
     return _default
+
+
+def sixmax_dirs(data_dir: Optional[str] = None) -> List[str]:
+    """The folder of the shipped 6-max charts, under the data dir in force."""
+    return [os.path.join(data_dir or os.environ.get('POKER_EXPERT_DATA_DIR') or DATA_DIR, SIXMAX_SUBDIR)]
+
+
+def default_6max() -> ExpertTables:
+    """default() plus the shipped 6-max charts (used when POKER_EXPERT_6MAX is on)."""
+    global _default_6max
+    if _default_6max is None:
+        _default_6max = ExpertTables(extra_dirs=sixmax_dirs())
+    return _default_6max
+
+
+def sixmax_on() -> bool:
+    """The POKER_EXPERT_6MAX setting (default off)."""
+    return os.environ.get('POKER_EXPERT_6MAX', '0').strip().lower() in ('1', 'on', 'true', 'yes')
 
 
 def switch_bb() -> float:

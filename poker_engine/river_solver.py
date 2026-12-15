@@ -24,7 +24,13 @@ Implementation choices the pre-registration does not fix (stated so they can be 
   on the river, the values of the river spot the timing basis was measured on. A real non-all-in size above the
   threshold lifts the threshold for that solve so the size stays exact.
 - A real bet/raise within 1 chip of a tree size counts as that size (engine chips are integers).
-- Only hands dealt to exactly two players (the heads-up chart); a pot that became heads-up from 6-max plays ADVANCED.
+- Hands dealt to exactly two players (the heads-up chart). With the 6-max setting (POKER_EXPERT_6MAX, default off;
+  docs/bots_expert/EXPECTED_MULTIWAY.md) also hands dealt to exactly six players with exactly two players live on
+  the river, ranges from the 6-max chart for each player's seat and line; the other four must only have folded
+  preflop (a chart line), else river_no_line. The pot includes the folded players' dead money; OOP is the player
+  who acts first after the flop.
+- **The solver is two-player only** (one OOP range, one IP range): a river with three or more live players is never
+  solved (river_multiway, ADVANCED), and hands dealt to 3-5 players play ADVANCED.
 - A solve stopped by the time or iteration cap above the target is still used and counted (river_capped).
 - The ranges read the chart rows as stored (the permuted= control's class permutation is not applied to them).
 
@@ -35,6 +41,7 @@ Settings (environment):
   POKER_PFSOLVE_TIMEOUT      hard timeout for one request/response in seconds (default MAX_SECONDS + 10)
   POKER_PFSOLVE_TARGET       accuracy target in % of the pot (default 0.5, the pre-registered value)
   POKER_PFSOLVE_MAX_ITERS    iteration cap per solve (default 2000)
+  POKER_EXPERT_6MAX          1 = also solve 6-max rivers with two live players (and read the 6-max charts); default 0
 """
 import atexit
 import json
@@ -195,6 +202,90 @@ def preflop_ranges(log: Sequence[Dict], players: Sequence, bb: int, tables) -> D
             if next_kind is None:
                 raise Unmapped('5-bet')
             node = tables.preflop_node(table, other, next_kind, who, y, bool(e['all_in']))
+            next_kind = {'open': '3bet', '3bet': '4bet'}.get(next_kind)
+            actor = other
+    if not closed:
+        raise Unmapped('preflop line not closed by a call')
+    return weights
+
+
+# ---------- 6-max: seats, and the preflop line of the two players left -> 6-max chart ranges ----------
+
+SIXMAX_NAMES = ('BTN', 'SB', 'BB', 'UTG', 'HJ', 'CO')          # by seat offset from the button
+POSTFLOP_ORDER = ('SB', 'BB', 'UTG', 'HJ', 'CO', 'BTN')        # who acts first after the flop
+BLIND_BB = {'SB': 0.5, 'BB': 1.0}
+
+
+def sixmax_positions(dealt: Sequence) -> Optional[Dict[str, str]]:
+    """Seat names by player id for a hand dealt to six players (seat order, one dealer), else None."""
+    dealer = [i for i, p in enumerate(dealt) if p.is_dealer]
+    if len(dealt) != 6 or len(dealer) != 1:
+        return None
+    return {dealt[(dealer[0] + k) % 6].id: name for k, name in enumerate(SIXMAX_NAMES)}
+
+
+def preflop_ranges_6max(log: Sequence[Dict], dealt: Sequence, finalists: Sequence, bb: int,
+                        tables) -> Dict[str, List[float]]:
+    """{seat name: 169 class weights} for the two finalists of a hand dealt to six players: the product of the 6-max
+    chart's probabilities of the actions each took. log: the whole hand log. A chart line: every other player only
+    folds (preflop; nothing after it), the first finalist to act opens (`<P>:open`, every player before folded), the
+    other faces that raise (`<Q>:vs_<P>_open_<size>`), then 3-bet / 4-bet nodes, closed by a call. Raises Unmapped
+    otherwise (counted as river_no_line by the caller)."""
+    pos = sixmax_positions(dealt)
+    if pos is None or len(finalists) != 2:
+        raise Unmapped('not a 6-max hand with two players left')
+    fin = {p.id for p in finalists}
+    if any(e['player'] not in fin for e in log if e['stage'] != 'pre_flop'):
+        raise Unmapped('a third player acted after the flop')
+    name = {p.id: pos[p.id] for p in finalists}
+    stack = min(p.chips + p.total_bet for p in finalists) / bb
+    table = tables.preflop('6max', stack)
+    if table is None:
+        raise Unmapped(f'no 6max preflop table for {stack:.1f} bb')
+    weights = {name[pid]: [1.0] * 169 for pid in name}
+    put = {n: BLIND_BB.get(n, 0.0) for n in weights}
+    node, actor, next_kind, closed = None, None, 'open', False
+    for e in log:
+        if e['stage'] != 'pre_flop':
+            continue
+        if e['player'] not in fin:
+            if e['action'] != 'fold':
+                raise Unmapped('a third player entered the pot')
+            continue
+        who = name[e['player']]
+        other = next(n for n in weights if n != who)
+        if closed or (actor is not None and who != actor):
+            raise Unmapped('line leaves the chart')
+        if node is None:
+            node = table['nodes'].get(f'{who}:open')          # the first finalist to act must be first in
+            if node is None:
+                raise Unmapped(f'no {who}:open node')
+        if e['action'] == 'fold':
+            raise Unmapped('fold')
+        y = e['to'] / bb
+        actions = node['actions']
+        if y <= max(1.0, put[other]) + 1e-9:
+            label, closed = 'call', True
+        elif e['all_in']:
+            label = 'allin'
+        else:
+            label, best = None, math.log(expert_tables.SIZE_TOLERANCE)
+            for a in actions:
+                if a.startswith('raise_'):
+                    err = abs(math.log(y / float(a[len('raise_'):])))
+                    if err <= best:
+                        label, best = a, err
+        if label not in actions:
+            raise Unmapped(f'{who} action {label} not in the chart node')
+        k = actions.index(label)
+        weights[who] = [w * row[k] for w, row in zip(weights[who], node['probs'])]
+        put[who] = max(put[who], y)
+        if not closed:
+            if next_kind is None:
+                raise Unmapped('5-bet')
+            node = tables.preflop_node(table, other, next_kind, who, y, bool(e['all_in']))
+            if node is None:
+                raise Unmapped(f'no {other} node facing {who}')
             next_kind = {'open': '3bet', '3bet': '4bet'}.get(next_kind)
             actor = other
     if not closed:
@@ -464,20 +555,35 @@ def close_all():
 
 # ---------- one decision ----------
 
-def river_context(bot, game_state: Dict):
-    """(players, hero position 0/1, pot at the start of the river, effective stack there) or None when this is not a
-    heads-up NLHE blinds river decision."""
+LIVE = (PlayerStatus.PLAYING, PlayerStatus.ALL_IN)
+
+
+def river_context(bot, game_state: Dict, sixmax: bool = False):
+    """(the two live players, hero position 0/1, the OOP player, pot at the start of the river, effective stack there)
+    or None when this is not a NLHE blinds river decision of a hand dealt to two players, or (sixmax) of a hand dealt
+    to six players with exactly two live players."""
     board = game_state.get('community_cards') or []
     if len(board) != 5 or game_state.get('game_mode', 'blinds') != 'blinds':
         return None
-    players = list(game_state.get('hand_players') or [])
-    if len(players) != 2 or bot not in players:
+    dealt = list(game_state.get('hand_players') or [])
+    if len(dealt) == 2:
+        players = dealt
+        if bot not in players or any(p.status not in LIVE for p in players):
+            return None
+        oop = next((p for p in players if not p.is_dealer), None)
+        if oop is None or sum(p.is_dealer for p in players) != 1:
+            return None
+    elif len(dealt) == 6 and sixmax:
+        pos = sixmax_positions(dealt)
+        players = [p for p in dealt if p.status in LIVE]
+        if pos is None or len(players) != 2 or bot not in players:
+            return None
+        oop = min(players, key=lambda p: POSTFLOP_ORDER.index(pos[p.id]))
+    else:
         return None
-    if any(p.status not in (PlayerStatus.PLAYING, PlayerStatus.ALL_IN) for p in players):
-        return None
-    oop = next((p for p in players if not p.is_dealer), None)
-    if oop is None or sum(p.is_dealer for p in players) != 1:
-        return None
+    # this river's bets are the live players' current_bet; a folded player's current_bet is left over from the street
+    # it folded on and is already in the pot (a player who folded on this river leaves a third-party river action in
+    # the log, which preflop_ranges_6max rejects)
     pot = game_state.get('pot_size', 0) - sum(p.current_bet for p in players)
     stack = min(p.chips + p.current_bet for p in players)
     if pot <= 0 or stack <= 0:
@@ -485,8 +591,13 @@ def river_context(bot, game_state: Dict):
     return players, (0 if bot is oop else 1), oop, pot, stack
 
 
+def _tables_of(bot):
+    f = getattr(bot, '_expert_tables_in_use', None)
+    return f() if f is not None else (bot.expert_tables or expert_tables.default())
+
+
 def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
-           rng=random, ranges: str = 'chart') -> Optional[Tuple[PlayerAction, int]]:
+           rng=random, ranges: str = 'chart', sixmax: bool = False) -> Optional[Tuple[PlayerAction, int]]:
     """The EXPERT river decision from a live solve, or None (the caller plays ADVANCED). Counts into
     bot.expert_stats: river_solver (decisions from the solver), river_solver_fail (timeout / error / dead process /
     reply that does not match the tree), river_no_line (no chart range for the preflop line), river_unmapped (the
@@ -499,20 +610,36 @@ def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
     the C-range negative control). With narrowing it also counts river_narrowed (decisions sent to the solver with
     narrowed ranges), river_narrow_empty (decisions where a player's narrowed range was empty and the chart range
     was used for that player) and river_narrow_skip (flop/turn actions the model does not cover, summed over
-    decisions); narrowing wall times go to bot.river_range_times."""
-    ctx = river_context(bot, game_state)
+    decisions); narrowing wall times go to bot.river_range_times.
+
+    sixmax: also solve rivers of hands dealt to six players with exactly two live players (6-max chart ranges,
+    docs/bots_expert/EXPECTED_MULTIWAY.md); counts river_6max_hu (such decisions that reached the checks above) and
+    river_multiway (6-max rivers with three or more live players: never solved, the solver is two-player only)."""
+    stats = bot.expert_stats
+    dealt = list(game_state.get('hand_players') or [])
+    six = sixmax and len(dealt) == 6
+    if six and len(game_state.get('community_cards') or []) == 5 and bot in dealt:
+        if sum(p.status in LIVE for p in dealt) >= 3:
+            stats['river_multiway'] = stats.get('river_multiway', 0) + 1
+            return None
+    ctx = river_context(bot, game_state, sixmax)
     if ctx is None:
         return None
     players, hero, oop, pot, stack = ctx
-    stats = bot.expert_stats
+    if six:
+        stats['river_6max_hu'] = stats.get('river_6max_hu', 0) + 1
     log = game_state.get('hand_actions')
     bb = game_state.get('big_blind', 0)
     if log is None or not bb:
         stats['river_no_line'] += 1
         return None
     try:
-        weights = preflop_ranges([e for e in log if e['stage'] == 'pre_flop'], players, bb,
-                                 bot.expert_tables or expert_tables.default())
+        if six:
+            pos = sixmax_positions(dealt)
+            weights = preflop_ranges_6max(log, dealt, players, bb, _tables_of(bot))
+        else:
+            pos = None
+            weights = preflop_ranges([e for e in log if e['stage'] == 'pre_flop'], players, bb, _tables_of(bot))
     except Unmapped:
         stats['river_no_line'] += 1
         return None
@@ -527,11 +654,18 @@ def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
     hero_cards = [card_str(c) for c in bot.hole_cards]
     if scrambled:
         board = scrambled_board(board, hero_cards)
-    ip_pos = 'SB'                                   # heads-up: the dealer (SB) is in position after the flop
-    if ranges in ('narrow', 'scrambled'):
-        r_oop, r_ip = _narrowed(bot, game_state, players, weights, board, hero_cards, bb, ranges == 'scrambled')
+    if six:
+        oop_pos = pos[oop.id]
+        ip_pos = next(pos[p.id] for p in players if p is not oop)
+        # chips in the pot from the four players who folded (blinds, at most: a chart line)
+        dead = pot - sum(p.total_bet - p.current_bet for p in players)
     else:
-        r_oop, r_ip = range_string(weights['BB'], board), range_string(weights[ip_pos], board)
+        oop_pos, ip_pos, dead = 'BB', 'SB', 0       # heads-up: the dealer (SB) is in position after the flop
+    if ranges in ('narrow', 'scrambled'):
+        r_oop, r_ip = _narrowed(bot, game_state, players, weights, board, hero_cards, bb, ranges == 'scrambled',
+                                pos=pos, oop_pos=oop_pos, ip_pos=ip_pos, dead=dead)
+    else:
+        r_oop, r_ip = range_string(weights[oop_pos], board), range_string(weights[ip_pos], board)
     spot = {'board': ''.join(board), 'range_oop': r_oop, 'range_ip': r_ip, 'tree': tree.config()}
     cfg = settings()
     solve = {'max_iterations': cfg['max_iterations'], 'target_exploit_pct': cfg['target'], 'check_every': 10,
@@ -576,31 +710,36 @@ def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
 
 
 def _narrowed(bot, game_state: Dict, players, weights, board: List[str], hero_cards: List[str], bb: int,
-              scramble_streets: bool) -> Tuple[str, str]:
+              scramble_streets: bool, pos: Optional[Dict[str, str]] = None, oop_pos: str = 'BB',
+              ip_pos: str = 'SB', dead: int = 0) -> Tuple[str, str]:
     """(range_oop, range_ip) narrowed by the flop and turn actions (river_ranges.narrow). board: the board fed to
     the solver (its cards are removed from both ranges); the equities use the real flop and turn, or a wrong one
-    for the C-range control."""
+    for the C-range control. pos / dead: 6-max seat names by player id and the folded players' chips in the pot
+    (None / 0 heads-up: positions 'SB' = the dealer and 'BB')."""
     from . import river_ranges
     t0 = time.perf_counter()
     real = [river_ranges.cint(card_str(c)) for c in game_state['community_cards']]
     hero = [river_ranges.cint(c) for c in hero_cards]
     streets = river_ranges.scrambled_streets(real, hero) if scramble_streets else real[:4]
     opp = next(p for p in players if p is not bot)
-    me_pos = 'SB' if bot.is_dealer else 'BB'
-    opp_pos = 'BB' if me_pos == 'SB' else 'SB'
+    if pos is None:
+        me_pos = 'SB' if bot.is_dealer else 'BB'
+        opp_pos = 'BB' if me_pos == 'SB' else 'SB'
+    else:
+        me_pos, opp_pos = pos[bot.id], pos[opp.id]
     # each player's read of the other, as ADVANCED computes it: the hero's counts of the opponent, and the
     # hero's counts of itself (what the opponent counts about the hero)
     reads = {me_pos: bot._opponent_profile(opp.id), opp_pos: bot._opponent_profile(bot.id)}
     log = [e for e in game_state['hand_actions'] if e['stage'] in ('flop', 'turn')]
     w, info = river_ranges.narrow(weights, log, players, bb, [river_ranges.cint(c) for c in board], reads,
-                                  streets_board=streets)
+                                  streets_board=streets, pos=pos, dead_money=dead)
     stats = bot.expert_stats
     stats['river_narrowed'] += 1
     stats['river_narrow_skip'] += info['skipped']
     if info['empty']:
         stats['river_narrow_empty'] += 1
     bot.river_range_times.append(time.perf_counter() - t0)
-    return river_ranges.range_string(w['BB']), river_ranges.range_string(w['SB'])
+    return river_ranges.range_string(w[oop_pos]), river_ranges.range_string(w[ip_pos])
 
 
 def _sample(probs: Sequence[float], rng=random) -> int:

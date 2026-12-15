@@ -20,6 +20,9 @@ poker_engine/bot_thresholds.json `base.advanced`), which is how EXPERT plays the
   m = margin_base + margin_depth * min(SPR, 10) / 10; facing a bet of the actor's whole stack or more:
   P(call) = S(po);
 - every factor is at least the floor (POKER_RANGE_FLOOR, default 0.02): the model can be wrong.
+In a 6-max hand (docs/bots_expert/EXPECTED_MULTIWAY.md) the same model is used with what 6-max forces: positions
+are the chart's seat names, the pot includes the dead money of the players who folded, and `dealer` is the button
+(ADVANCED's `late` position when two players remain), not the player in position.
 Bet and raise sizes are not used. A fold, an action type that cannot be classified, or a log that cannot be rebuilt
 into pot / stack / amount to call does not narrow (counted as skipped). A player whose narrowed live weight is below
 EMPTY_MASS gets the chart range back (counted). The global `random` is never touched.
@@ -222,26 +225,31 @@ def action_prob(kind: str, e: float, se2: float, ctx: Dict, t) -> float:
 
 # ---------- the action log -> decisions ----------
 
-def flop_turn_decisions(log: Sequence[Dict], players: Sequence, bb: int):
-    """Rebuild every flop/turn action from the hand log: a list of (position 'SB'|'BB', street, kind, ctx), and the
-    number of actions that cannot be classified (skipped). players: the two hand players at the river (chips and
-    total_bet as now, current_bet = this river's bets). Returns (None, n) when the log cannot be rebuilt."""
-    pos = {p.id: ('SB' if p.is_dealer else 'BB') for p in players}
+def flop_turn_decisions(log: Sequence[Dict], players: Sequence, bb: int, pos: Optional[Dict[str, str]] = None,
+                        dead_money: int = 0):
+    """Rebuild every flop/turn action from the hand log: a list of (position, street, kind, ctx), and the number of
+    actions that cannot be classified (skipped). players: the two hand players live at the river (chips and
+    total_bet as now, current_bet = this river's bets). pos: player id -> position label (default heads-up: 'SB' for
+    the dealer, 'BB'); dead_money: chips in the pot from players who folded (6-max), counted in the pot. Returns
+    (None, n) when the log cannot be rebuilt."""
+    pos = pos or {p.id: ('SB' if p.is_dealer else 'BB') for p in players}
+    pos = {p.id: pos[p.id] for p in players}
     by_pos = {pos[p.id]: p for p in players}
+    labels = list(by_pos)
     start = {k: p.chips + p.total_bet for k, p in by_pos.items()}
-    street_to = {s: {'SB': 0, 'BB': 0} for s in ('flop', 'turn')}
+    street_to = {s: {k: 0 for k in labels} for s in ('flop', 'turn')}
     for e in log:
         if e['stage'] in street_to and e['player'] in pos:
             street_to[e['stage']][pos[e['player']]] = max(street_to[e['stage']][pos[e['player']]], e['to'])
     before_river = {k: p.total_bet - p.current_bet for k, p in by_pos.items()}
     preflop = {k: before_river[k] - street_to['flop'][k] - street_to['turn'][k] for k in by_pos}
-    if any(v <= 0 for v in preflop.values()) or preflop['SB'] != preflop['BB']:
+    if len(labels) != 2 or any(v <= 0 for v in preflop.values()) or len(set(preflop.values())) != 1 or dead_money < 0:
         return None, sum(1 for e in log if e['stage'] in street_to)
     committed = dict(preflop)
-    pot_start = sum(preflop.values())
+    pot_start = sum(preflop.values()) + dead_money
     out, skipped = [], 0
     for street in ('flop', 'turn'):
-        cur = {'SB': 0, 'BB': 0}
+        cur = {k: 0 for k in labels}
         for e in log:
             if e['stage'] != street:
                 continue
@@ -249,10 +257,10 @@ def flop_turn_decisions(log: Sequence[Dict], players: Sequence, bb: int):
             if who is None:
                 skipped += 1
                 continue
-            other = 'BB' if who == 'SB' else 'SB'
+            other = labels[1] if who == labels[0] else labels[0]
             to_call = cur[other] - cur[who]
             chips = start[who] - committed[who] - cur[who]
-            pot = pot_start + cur['SB'] + cur['BB']
+            pot = pot_start + sum(cur.values())
             act = e['action']
             kind = None
             if act == 'fold' or chips <= 0:
@@ -270,11 +278,11 @@ def flop_turn_decisions(log: Sequence[Dict], players: Sequence, bb: int):
                 skipped += 1
             else:
                 out.append((who, street, kind, {'to_call': max(0, to_call), 'pot': pot, 'chips': chips, 'bb': bb,
-                                                'dealer': who == 'SB', 'street': street}))
+                                                'dealer': bool(by_pos[who].is_dealer), 'street': street}))
             cur[who] = max(cur[who], e['to'])
         for k in cur:
             committed[k] += cur[k]
-        pot_start += cur['SB'] + cur['BB']
+        pot_start += sum(cur.values())
     return out, skipped
 
 
@@ -288,22 +296,24 @@ def scrambled_streets(board5: Sequence[int], hero: Sequence[int]) -> List[int]:
 
 def narrow(class_weights: Dict[str, Sequence[float]], log: Sequence[Dict], players: Sequence, bb: int,
            board5: Sequence[int], reads: Dict[str, Dict[str, float]], variant_name: str = 'nlhe',
-           streets_board: Optional[Sequence[int]] = None, floor_value: Optional[float] = None):
-    """Narrowed per-combo weights for both heads-up positions.
+           streets_board: Optional[Sequence[int]] = None, floor_value: Optional[float] = None,
+           pos: Optional[Dict[str, str]] = None, dead_money: int = 0):
+    """Narrowed per-combo weights for the two players live at the river.
 
-    class_weights: {'SB': 169 weights, 'BB': 169 weights} (the chart ranges); board5: the river board (ints);
-    reads: {'SB': the SB's profile of the BB, 'BB': the BB's profile of the SB} ({'tightness', 'aggression'});
+    class_weights: {position: 169 weights} for the two players (heads-up 'SB' and 'BB'; 6-max the seat names given by
+    pos, player id -> position, with the dead money `dead_money`); board5: the river board (ints);
+    reads: {position: that player's profile of the other player} ({'tightness', 'aggression'});
     streets_board: the 4 cards used as flop + turn for the equities (default board5[:4]; the control passes a wrong
-    one). Returns ({'SB': {combo: w}, 'BB': {...}}, info) with each range scaled to max 1, combos touching board5
+    one). Returns ({position: {combo: w}, ...}, info) with each range scaled to max 1, combos touching board5
     left out; info = {'skipped': n, 'empty': [positions given back their chart range], 'actions': n used}."""
     fl = floor() if floor_value is None else floor_value
     sb4 = list(board5[:4] if streets_board is None else streets_board)
     dead = set(board5)
-    decisions, skipped = flop_turn_decisions(log, players, bb)
+    decisions, skipped = flop_turn_decisions(log, players, bb, pos, dead_money)
     info = {'skipped': skipped, 'empty': [], 'actions': 0}
     live = [c for c in ALL_COMBOS if c[0] not in dead and c[1] not in dead]
     out = {}
-    for who in ('SB', 'BB'):
+    for who in class_weights:
         cw = class_weights[who]
         out[who] = {c: cw[COMBO_CLASS[c]] for c in live if cw[COMBO_CLASS[c]] > 0}
     chart = {who: dict(w) for who, w in out.items()}
@@ -319,7 +329,7 @@ def narrow(class_weights: Dict[str, Sequence[float]], log: Sequence[Dict], playe
                 continue
             w[c] *= max(fl, action_prob(kind, ev[0], ev[1], ctx, t))
         info['actions'] += 1
-    for who in ('SB', 'BB'):
+    for who in class_weights:
         w = out[who]
         if sum(w.values()) < EMPTY_MASS:
             info['empty'].append(who)

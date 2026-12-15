@@ -5,6 +5,12 @@ integer number of big blinds, e.g. `preflop_hu_50bb.json`). With no file it play
 push/fold depth. Loader and validation: `poker_engine/expert_tables.py`; a file that fails validation is ignored
 (the bot says so once on stdout and plays ADVANCED).
 
+The repository ships 6-max tables (25, 50 and 100 bb) in `poker_engine/data/6max/`. They are read only with
+`POKER_EXPERT_6MAX=1` (default off; bench option `expert/sixmax=1`); a depth found in `poker_engine/data/` itself
+takes precedence. With the setting on and the river solve on, EXPERT also solves 6-max rivers that only two players
+reach (docs/bots_expert/EXPECTED_MULTIWAY.md). The solver is two-player only: a river with three or more live
+players is never solved.
+
 ## File
 
 ```

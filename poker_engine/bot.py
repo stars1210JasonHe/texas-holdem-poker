@@ -57,12 +57,15 @@ class Bot(Player):
         # poker_engine/river_ranges.py) or 'scrambled' (negative control); None = the POKER_EXPERT_RIVER_RANGES
         # setting (default chart)
         self.expert_river_ranges = None
+        # 6-max: read the shipped 6-max preflop charts and solve 6-max rivers with two live players
+        # (docs/bots_expert/EXPECTED_MULTIWAY.md); None = the POKER_EXPERT_6MAX setting (default off)
+        self.expert_sixmax = None
         self.river_solve_times: List[float] = []
         self.river_range_times: List[float] = []
         self.expert_stats = {'pushfold_sb': 0, 'pushfold_bb': 0, 'preflop_table': 0, 'advanced': 0,
                              'river_solver': 0, 'river_solver_fail': 0, 'river_no_line': 0, 'river_unmapped': 0,
                              'river_capped': 0, 'river_solves': 0, 'river_narrowed': 0, 'river_narrow_empty': 0,
-                             'river_narrow_skip': 0}
+                             'river_narrow_skip': 0, 'river_6max_hu': 0, 'river_multiway': 0}
         self._expert_raises: List[str] = []
     
     def decide_action(self, game_state: Dict) -> Tuple[PlayerAction, int]:
@@ -395,7 +398,9 @@ class Bot(Player):
         - other preflop nodes: an optional preflop table (poker_engine/data/preflop_<game>_<depth>bb.json);
         - the river of a heads-up hand, when the live river solve is on and the solver is installed
           (poker_engine/river_solver.py, docs/bots_expert/EXPECTED_RIVER.md): the solved strategy; any failure of it
-          plays ADVANCED for that decision;
+          plays ADVANCED for that decision; with the 6-max setting on, also the river of a hand dealt to 6 players
+          with exactly two live players (docs/bots_expert/EXPECTED_MULTIWAY.md); three or more live players on the
+          river always play ADVANCED (the solver is two-player only);
         - everything else (no table, a node the tables do not have, flop, turn): ADVANCED.
         Mixed strategies are drawn with the global random, so seeded runs stay reproducible (the river solve itself
         is multi-threaded and time-capped, so its strategy is not guaranteed bit-identical between runs).
@@ -404,7 +409,7 @@ class Bot(Player):
             return self._advanced_strategy(game_state)
         node = self._expert_preflop_context(game_state)
         if node is not None:
-            tables = self.expert_tables or expert_tables.default()
+            tables = self._expert_tables_in_use()
             result = self._expert_pushfold(node, tables)
             if result is None:
                 result = self._expert_preflop_table(node, tables)
@@ -414,7 +419,7 @@ class Bot(Player):
             mode = self._expert_river_mode()
             if mode != 'off' and river_solver.available():
                 result = river_solver.decide(self, game_state, scrambled=(mode == 'scrambled'),
-                                             ranges=self._expert_river_ranges())
+                                             ranges=self._expert_river_ranges(), sixmax=self._expert_sixmax())
                 if result is not None:
                     return result
         self.expert_stats['advanced'] += 1
@@ -426,6 +431,16 @@ class Bot(Player):
             mode = {'1': 'on', 'on': 'on', 'scrambled': 'scrambled'}.get(
                 os.environ.get('POKER_EXPERT_RIVER', '0').strip().lower(), 'off')
         return mode
+
+    def _expert_sixmax(self) -> bool:
+        return expert_tables.sixmax_on() if self.expert_sixmax is None else bool(self.expert_sixmax)
+
+    def _expert_tables_in_use(self):
+        """This bot's tables: an explicit set (tests, the permuted control), else the shipped ones; the 6-max charts
+        only with the 6-max setting on."""
+        if self.expert_tables is not None:
+            return self.expert_tables
+        return expert_tables.default_6max() if self._expert_sixmax() else expert_tables.default()
 
     def _expert_river_ranges(self) -> str:
         ranges = self.expert_river_ranges

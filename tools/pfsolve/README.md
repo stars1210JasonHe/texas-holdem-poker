@@ -38,7 +38,12 @@ export POKER_PFSOLVE_TIMEOUT=15                   # hard timeout per request (de
 export POKER_EXPERT_RIVER_RANGES=narrow           # ranges narrowed by the flop/turn actions (default chart;
                                                   # docs/bots_expert/EXPECTED_RANGE.md, poker_engine/river_ranges.py)
 export POKER_RANGE_FLOOR=0.02                     # narrowing: smallest factor per contradicting action (default 0.02)
+export POKER_EXPERT_6MAX=1                        # 6-max preflop charts, and the river solve in 6-max hands with two
+                                                  # live players on the river (default off;
+                                                  # docs/bots_expert/EXPECTED_MULTIWAY.md)
 ```
+The solver is two-player only: a river with three or more live players is never sent to it (counted as
+`river_multiway` in `expert_stats`, played by ADVANCED).
 One `pfsolve serve` process runs per Python process; it is started on the first river decision and restarted after
 a timeout, an error or a crash (that decision is played by ADVANCED and counted in `expert_stats`).
 
