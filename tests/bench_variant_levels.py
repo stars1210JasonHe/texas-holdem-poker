@@ -18,6 +18,9 @@ A side of a pair is a level name, optionally with options after slashes (EXPERT 
     expert/switch=20       SB push/fold up to 20 bb effective (default: POKER_EXPERT_SWITCH_BB, 12)
     expert/permuted=7      negative control: every table lookup reads the row of another class
                            (poker_engine.expert_tables.permutation(7))
+    expert/river=1         live river solve on (needs POKER_PFSOLVE = the pfsolve binary, else it plays river=0);
+                           expert/river=0 (the default) off; expert/river=scrambled the negative control of
+                           docs/bots_expert/EXPECTED_RIVER.md (the same solve fed a wrong board)
 The chunk seeds depend on the full side strings, so `expert` and `expert/switch=20` get different deals.
 
 Reported, not used for any pass/fail (new, untested estimator): `allin_adjusted`, the same bb/100 with an all-in
@@ -52,10 +55,15 @@ def make_bot(player_id, name, spec, stack):
     bot = Bot(player_id, name, stack, BotLevel(level))
     for opt in opts:
         key, _, value = opt.partition('=')
-        if level != 'expert' or key not in ('switch', 'permuted'):
+        if level != 'expert' or key not in ('switch', 'permuted', 'river'):
             raise ValueError(f'unknown option {opt!r} for {level}')
         if key == 'switch':
             bot.expert_switch_bb = float(value)
+        elif key == 'river':
+            modes = {'1': 'on', '0': 'off', 'scrambled': 'scrambled'}
+            if value not in modes:
+                raise ValueError(f'river={value!r}: use 1, 0 or scrambled')
+            bot.expert_river = modes[value]
         else:
             from poker_engine import expert_tables
             bot.expert_tables = expert_tables.ExpertTables(permutation=expert_tables.permutation(int(value)))
@@ -140,9 +148,21 @@ def run_chunk(variant_name, level_a, level_b, deals, seed, chunk, stack_bb=100):
         results.append((a1 + a2) / BB)
         adjusted.append((e1 + e2) / BB)
     stats = {side: dict(bot.expert_stats) for side, bot in (('a', a), ('b', b))}
+    times = {side: list(bot.river_solve_times) for side, bot in (('a', a), ('b', b))}
     return {'key': (variant_name, level_a, level_b), 'results': results, 'adjusted': adjusted,
             'unfinished': unfinished, 'chip_errors': conserved_bad, 'allin_hands_adjusted': allins,
-            'expert_stats': stats, 'profile': bot_thresholds.source(), 'seconds': time.perf_counter() - t0}
+            'expert_stats': stats, 'river_solve_seconds': times, 'profile': bot_thresholds.source(),
+            'seconds': time.perf_counter() - t0}
+
+
+def _quantile(xs, q):
+    xs = sorted(xs)
+    if not xs:
+        return None
+    k = (len(xs) - 1) * q
+    lo = int(math.floor(k))
+    hi = min(lo + 1, len(xs) - 1)
+    return xs[lo] + (xs[hi] - xs[lo]) * (k - lo)
 
 
 def _mean_ci(values):
@@ -175,6 +195,15 @@ def summarize(variant_name, level_a, level_b, chunks):
                 stats.setdefault(side, {}).setdefault(k, 0)
                 stats[side][k] += v
     out['expert_decisions'] = {side: s for side, s in stats.items() if any(s.values())}
+    # throughput per worker process (chunk wall seconds summed), and the wall time of each fresh river solve
+    out['hands_per_second'] = 2 * n / out['cpu_seconds'] if out['cpu_seconds'] > 0 else None
+    solve_times = {}
+    for c in chunks:
+        for side, ts in c.get('river_solve_seconds', {}).items():
+            solve_times.setdefault(side, []).extend(ts)
+    out['river_solve_seconds'] = {side: {'n': len(ts), 'median': _quantile(ts, 0.5), 'p95': _quantile(ts, 0.95),
+                                         'max': max(ts), 'sum': sum(ts)}
+                                  for side, ts in solve_times.items() if ts}
     return out
 
 
@@ -214,6 +243,11 @@ def main():
               f'chip errors {r["chip_errors"]}, cpu {r["cpu_seconds"]:.0f}s){extra}', flush=True)
         if r['expert_decisions']:
             print(f'{"":10} expert decisions: {r["expert_decisions"]}', flush=True)
+        for side, st in r['river_solve_seconds'].items():
+            print(f'{"":10} river solves ({side}): {st["n"]}, wall s median {st["median"]:.3f} p95 {st["p95"]:.3f} '
+                  f'max {st["max"]:.3f}', flush=True)
+        if r['hands_per_second']:
+            print(f'{"":10} {r["hands_per_second"]:.1f} hands/s per worker', flush=True)
     with open(a.out, 'w', encoding='utf-8', newline='\n') as f:
         json.dump({'args': vars(a), 'results': results}, f, indent=1)
 

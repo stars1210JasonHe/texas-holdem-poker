@@ -13,8 +13,10 @@ from .equity import equity_vs_random, equity_vs_known, preflop_equity
 from .variant import Variant
 from . import bot_thresholds
 from . import expert_tables
+from . import river_solver
 import itertools
 import math
+import os
 
 
 class BotLevel(Enum):
@@ -48,7 +50,13 @@ class Bot(Player):
         # POKER_EXPERT_SWITCH_BB setting), decision counters, and this hand's own preflop raises
         self.expert_tables = None
         self.expert_switch_bb = None
-        self.expert_stats = {'pushfold_sb': 0, 'pushfold_bb': 0, 'preflop_table': 0, 'advanced': 0}
+        # live river solve (poker_engine/river_solver.py): 'on', 'off' or 'scrambled' (negative control: a wrong
+        # board is fed to the solver); None = the POKER_EXPERT_RIVER setting (default off)
+        self.expert_river = None
+        self.river_solve_times: List[float] = []
+        self.expert_stats = {'pushfold_sb': 0, 'pushfold_bb': 0, 'preflop_table': 0, 'advanced': 0,
+                             'river_solver': 0, 'river_solver_fail': 0, 'river_no_line': 0, 'river_unmapped': 0,
+                             'river_capped': 0, 'river_solves': 0}
         self._expert_raises: List[str] = []
     
     def decide_action(self, game_state: Dict) -> Tuple[PlayerAction, int]:
@@ -379,8 +387,12 @@ class Bot(Player):
         - SB-vs-BB push/fold subgame (heads-up, or folded to the SB), effective stack <= switch depth: the SB shoves
           or folds from pushfold_hu.json; a BB facing the SB's first-action shove calls or folds from it up to 25 bb;
         - other preflop nodes: an optional preflop table (poker_engine/data/preflop_<game>_<depth>bb.json);
-        - everything else (no table, a node the tables do not have, postflop): ADVANCED.
-        Mixed strategies are drawn with the global random, so seeded runs stay reproducible.
+        - the river of a heads-up hand, when the live river solve is on and the solver is installed
+          (poker_engine/river_solver.py, docs/bots_expert/EXPECTED_RIVER.md): the solved strategy; any failure of it
+          plays ADVANCED for that decision;
+        - everything else (no table, a node the tables do not have, flop, turn): ADVANCED.
+        Mixed strategies are drawn with the global random, so seeded runs stay reproducible (the river solve itself
+        is multi-threaded and time-capped, so its strategy is not guaranteed bit-identical between runs).
         """
         if self.variant.name != 'nlhe':
             return self._advanced_strategy(game_state)
@@ -392,8 +404,21 @@ class Bot(Player):
                 result = self._expert_preflop_table(node, tables)
             if result is not None:
                 return result
+        if len(game_state.get('community_cards') or []) == 5:
+            mode = self._expert_river_mode()
+            if mode != 'off' and river_solver.available():
+                result = river_solver.decide(self, game_state, scrambled=(mode == 'scrambled'))
+                if result is not None:
+                    return result
         self.expert_stats['advanced'] += 1
         return self._advanced_strategy(game_state)
+
+    def _expert_river_mode(self) -> str:
+        mode = self.expert_river
+        if mode is None:
+            mode = {'1': 'on', 'on': 'on', 'scrambled': 'scrambled'}.get(
+                os.environ.get('POKER_EXPERT_RIVER', '0').strip().lower(), 'off')
+        return mode
 
     def _expert_preflop_context(self, game_state: Dict) -> Optional[Dict]:
         """The preflop situation, or None when it is not a blinds-structure NLHE preflop decision."""

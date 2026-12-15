@@ -75,6 +75,9 @@ class Table:
         self.min_raise = big_blind if game_mode == "blinds" else max(1, int(initial_chips * ante_percentage))
         self.last_raise_size = self.min_raise  # 本轮最近一次完整加注的幅度（最小加注 = 当前下注 + 该值）
         self.hand_players: List[Player] = []   # 本手牌发到牌的玩家（按座位顺序），用于行动顺序与边池结算
+        # every action of this hand through _execute_action (blinds and antes are not actions): stage, player id, action,
+        # the player's total this street after it, all in. Read by the EXPERT river solve (poker_engine/river_solver.py)
+        self.hand_actions: List[Dict] = []
         self.dealer_id: Optional[str] = None
         # players whose hole cards were shown at this hand's showdown (the client state reveals only these)
         self.shown_ids: set = set()
@@ -193,6 +196,7 @@ class Table:
         self.game_stage = GameStage.PRE_FLOP  # 明确设置为PRE_FLOP阶段
         self.last_actor_id = None
         self.hand_players = active_players
+        self.hand_actions = []
 
         self.deck.reset()
         self.deck.shuffle()
@@ -419,6 +423,8 @@ class Table:
 
         def done(act, added, desc):
             player.has_acted = True
+            self.hand_actions.append({'stage': self.game_stage.value, 'player': player.id, 'action': act.value,
+                                      'to': player.current_bet, 'all_in': player.chips == 0})
             self.last_actor_id = player.id  # action continues clockwise from here
             # 通知其他机器人，用于对手建模（盲注不经过这里，不会计入主动入池）
             for other in self.players:
@@ -554,6 +560,9 @@ class Table:
             'small_blind': self.small_blind,
             'game_mode': self.game_mode,
             'hand_players': list(self._participants()),
+            # EXPERT river solve: this hand's actions so far and what this player may do now
+            'hand_actions': list(self.hand_actions),
+            'legal_actions': self.legal_actions(player),
             'all_players': self.players  # 德州扑克之神可以看到所有玩家的底牌
         }
     
