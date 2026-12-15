@@ -1,0 +1,86 @@
+{
+ "args": {
+  "out": "docs/bots_expert/b2_100bb_tables.json",
+  "variants": "nlhe",
+  "pairs": "expert:advanced,expert:beginner",
+  "deals": 4000,
+  "chunks": 20,
+  "seed": 1,
+  "workers": 5,
+  "stack_bb": 100.0
+ },
+ "results": [
+  {
+   "variant": "nlhe",
+   "a": "expert",
+   "b": "advanced",
+   "deals": 4000,
+   "hands": 8000,
+   "bb_per_100": 20.19125000000005,
+   "se": 14.361464846038091,
+   "ci95": [
+    -7.9572210982346085,
+    48.339721098234705
+   ],
+   "sd_per_deal_bb": 18.16597577996791,
+   "unfinished_hands": 0,
+   "chip_errors": 0,
+   "profile": "default",
+   "cpu_seconds": 766.6884605999221,
+   "allin_adjusted": {
+    "bb_per_100": 14.821565656565717,
+    "se": 14.718491130450328,
+    "ci95": [
+     -14.026676959116926,
+     43.66980827224836
+    ],
+    "sd_per_deal_bb": 18.6175822772838,
+    "hands_adjusted": 119
+   },
+   "expert_decisions": {
+    "a": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 5325,
+     "advanced": 17112
+    }
+   }
+  },
+  {
+   "variant": "nlhe",
+   "a": "expert",
+   "b": "beginner",
+   "deals": 4000,
+   "hands": 8000,
+   "bb_per_100": 40.88937499999996,
+   "se": 5.492746201478909,
+   "ci95": [
+    30.1235924451013,
+    51.65515755489862
+   ],
+   "sd_per_deal_bb": 6.947835442364591,
+   "unfinished_hands": 0,
+   "chip_errors": 0,
+   "profile": "default",
+   "cpu_seconds": 264.29485659999773,
+   "allin_adjusted": {
+    "bb_per_100": 40.47806818181813,
+    "se": 5.417783693006398,
+    "ci95": [
+     29.85921214352559,
+     51.09692422011067
+    ],
+    "sd_per_deal_bb": 6.853014536007469,
+    "hands_adjusted": 2
+   },
+   "expert_decisions": {
+    "a": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 4134,
+     "advanced": 13746
+    }
+   }
+  }
+ ]
+}
