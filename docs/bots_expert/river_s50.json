@@ -1,0 +1,118 @@
+{
+ "args": {
+  "out": "../poker-work/river/s50.json",
+  "variants": "nlhe",
+  "pairs": "expert/river=1:advanced,expert/river=1:beginner",
+  "deals": 40000,
+  "chunks": 40,
+  "seed": 13,
+  "workers": 6,
+  "stack_bb": 50.0
+ },
+ "results": [
+  {
+   "variant": "nlhe",
+   "a": "expert/river=1",
+   "b": "advanced",
+   "deals": 40000,
+   "hands": 80000,
+   "bb_per_100": 5.813562499999993,
+   "se": 3.1300164534826846,
+   "ci95": [
+    -0.32126974882606874,
+    11.948394748826054
+   ],
+   "sd_per_deal_bb": 12.52006581393074,
+   "unfinished_hands": 0,
+   "chip_errors": 0,
+   "profile": "default",
+   "cpu_seconds": 7335.264654400293,
+   "allin_adjusted": {
+    "bb_per_100": 4.84245991161617,
+    "se": 3.1551986575037794,
+    "ci95": [
+     -1.3417294570912377,
+     11.026649280323578
+    ],
+    "sd_per_deal_bb": 12.620794630015116,
+    "hands_adjusted": 2288
+   },
+   "expert_decisions": {
+    "a": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 53388,
+     "advanced": 146726,
+     "river_solver": 19895,
+     "river_solver_fail": 0,
+     "river_no_line": 14709,
+     "river_unmapped": 0,
+     "river_capped": 0,
+     "river_solves": 19610
+    }
+   },
+   "hands_per_second": 10.9062186259373,
+   "river_solve_seconds": {
+    "a": {
+     "n": 19610,
+     "median": 0.052559199975803494,
+     "p95": 0.2506596949911909,
+     "max": 0.7681726000155322,
+     "sum": 1705.4539286993095
+    }
+   }
+  },
+  {
+   "variant": "nlhe",
+   "a": "expert/river=1",
+   "b": "beginner",
+   "deals": 40000,
+   "hands": 80000,
+   "bb_per_100": 36.60306250000019,
+   "se": 1.4545110836578827,
+   "ci95": [
+    33.75222077603074,
+    39.453904223969644
+   ],
+   "sd_per_deal_bb": 5.818044334631531,
+   "unfinished_hands": 0,
+   "chip_errors": 0,
+   "profile": "default",
+   "cpu_seconds": 5346.24895219988,
+   "allin_adjusted": {
+    "bb_per_100": 36.05048863636383,
+    "se": 1.3803787028447951,
+    "ci95": [
+     33.34494637878803,
+     38.75603089393963
+    ],
+    "sd_per_deal_bb": 5.5215148113791805,
+    "hands_adjusted": 98
+   },
+   "expert_decisions": {
+    "a": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 41289,
+     "advanced": 122589,
+     "river_solver": 10492,
+     "river_solver_fail": 0,
+     "river_no_line": 16142,
+     "river_unmapped": 0,
+     "river_capped": 0,
+     "river_solves": 10485
+    }
+   },
+   "hands_per_second": 14.96376257732658,
+   "river_solve_seconds": {
+    "a": {
+     "n": 10485,
+     "median": 0.24657630000729114,
+     "p95": 0.42299555998761207,
+     "max": 0.9231505999923684,
+     "sum": 2528.84688559972
+    }
+   }
+  }
+ ]
+}

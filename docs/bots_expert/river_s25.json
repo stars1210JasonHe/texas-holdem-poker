@@ -1,0 +1,66 @@
+{
+ "args": {
+  "out": "../poker-work/river/s25.json",
+  "variants": "nlhe",
+  "pairs": "expert/river=1:advanced",
+  "deals": 20000,
+  "chunks": 40,
+  "seed": 13,
+  "workers": 6,
+  "stack_bb": 25.0
+ },
+ "results": [
+  {
+   "variant": "nlhe",
+   "a": "expert/river=1",
+   "b": "advanced",
+   "deals": 20000,
+   "hands": 40000,
+   "bb_per_100": 2.685125,
+   "se": 2.826901411331979,
+   "ci95": [
+    -2.855601766210679,
+    8.22585176621068
+   ],
+   "sd_per_deal_bb": 7.995684630794656,
+   "unfinished_hands": 0,
+   "chip_errors": 0,
+   "profile": "default",
+   "cpu_seconds": 3123.319305699959,
+   "allin_adjusted": {
+    "bb_per_100": 1.3772635732323195,
+    "se": 3.0661397689764103,
+    "ci95": [
+     -4.632370373961445,
+     7.386897520426084
+    ],
+    "sd_per_deal_bb": 8.672352890835896,
+    "hands_adjusted": 2665
+   },
+   "expert_decisions": {
+    "a": {
+     "pushfold_sb": 0,
+     "pushfold_bb": 0,
+     "preflop_table": 26622,
+     "advanced": 68547,
+     "river_solver": 8073,
+     "river_solver_fail": 0,
+     "river_no_line": 7421,
+     "river_unmapped": 0,
+     "river_capped": 0,
+     "river_solves": 7918
+    }
+   },
+   "hands_per_second": 12.806887828279761,
+   "river_solve_seconds": {
+    "a": {
+     "n": 7918,
+     "median": 0.01779215002898127,
+     "p95": 0.13858973998576402,
+     "max": 0.2441872000345029,
+     "sum": 333.0235129010398
+    }
+   }
+  }
+ ]
+}
