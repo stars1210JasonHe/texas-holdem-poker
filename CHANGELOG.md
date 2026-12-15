@@ -6,6 +6,27 @@ This file records the changes made in this fork relative to the upstream reposit
 
 ---
 
+## 2026-12-15 — 牌型分析面板：精确摊牌胜率与 outs / Exact showdown equity and outs on the analysis panel
+
+按 `docs/EXPECTED_EQUITY.md` 的预注册实现（只改面板，机器人不变）。 Implements the pre-registration in `docs/EXPECTED_EQUITY.md` (panel only; bots unchanged).
+
+### 新增 / Added
+- **精确摊牌胜率**（德州、短牌；翻牌/转牌/河牌）：枚举对手所有可能底牌 × 所有剩余公共牌，显示胜率与赢/平/输。在 Web Worker 里计算（`static/js/hand_analysis.js` 自身作为 Worker 运行），不阻塞界面。
+  **Exact showdown equity** (Hold'em and Short Deck; flop, turn, river): every opponent hole hand x every remaining board, shown as equity plus win / tie / lose. Computed in a Web Worker (`static/js/hand_analysis.js` runs itself as one), off the main thread.
+- **Outs**（翻牌、转牌）：对当前领先我的每一手对手牌，数下一张牌里让我追平或反超的张数，显示平均张数与下一张命中概率（"N outs, X% next card"）。
+  **Outs** (flop, turn): over the opponent hands that beat me now, the next cards that put me ahead or tied, shown as the average count and the next-card probability ("N outs, X% next card").
+- **翻牌前**（德州）：169 类手牌对一手随机牌的精确胜率，查表 `static/js/preflop_equity_nlhe.js`，由 `tools/gen_preflop_equity.js` 一次性穷举生成（全部 2,598,960 种公共牌）。
+  **Preflop** (Hold'em): the exact equity of each of the 169 hand classes vs one random hand, from `static/js/preflop_equity_nlhe.js`, generated once by exhaustive enumeration with `tools/gen_preflop_equity.js` (all 2,598,960 boards).
+- 奥马哈：面板保持原样，并注明不计算精确摊牌胜率（枚举量过大）。 Omaha: the panel is unchanged, with a note that exact showdown equity is not computed (too large to enumerate).
+- 面板原有的"当前公共牌下对手枚举"改用同一个快速评估器（德州、短牌），结果不变。 The panel's existing current-board opponent enumeration uses the same fast evaluator (Hold'em, Short Deck); results unchanged.
+
+### 测试 / Tests
+- `tests/test_equity_panel.py`（+ `tests/equity_ref.py`）：300 个固定种子局面（翻牌/转牌/河牌各 100；德州 200、短牌 100）与引擎评估器的 Python 穷举逐一比对赢/平/输与 outs；河牌另与结算评估器比对；两个故意改错牌型顺序的对照必须变红；已知答案（手数的河牌、9 张干净 outs 对超对 = 9/44）；翻牌前表与 `tools/data/hu_allin_equity_169.json` 精确相等。
+  300 seeded spots against a Python exact enumeration with the engine's evaluators (win / tie / lose and outs); river spots also against the settlement evaluators; two broken-order controls must fail; known answers; the preflop table equals the exact 169 x 169 matrix.
+- 预注册的"每项与 `preflop_equity`（6000 次蒙特卡洛）相差不超过 1 个百分点"未通过：169 项中 20 项超出（最大 1.86 pp），原因是参照值本身的抽样误差。 The pre-registered "each entry within 1 pp of `preflop_equity`" check fails: 20 of 169 entries are further off (max 1.86 pp); that reference is a 6,000-sample Monte Carlo.
+- `tests/test_equity_speed.py`：无头 Chromium 中的耗时与主线程长任务。 Timing and main-thread long tasks in headless Chromium.
+- `tests/test_browser_analysis_panel.py`：真实牌桌（短牌、奥马哈、德州）上核对显示的胜率与 outs。 Real tables (Short Deck, PLO, Hold'em): the shown equity and outs are checked.
+
 ## 2026-12-14 — 锦标赛重启恢复 / Tournaments survive a server restart
 
 ### 新增 / Added

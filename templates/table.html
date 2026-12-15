@@ -51,6 +51,7 @@
                     </div>
                     <div id="analysisBoardBest" class="text-sm text-gray-300 mb-1"></div>
                     <div id="analysisMyStrength" class="text-sm mb-2"></div>
+                    <div id="analysisEquity" class="text-sm mb-2"></div>
                     <div id="analysisOppDist" class="text-xs space-y-1"></div>
                 </div>
             </div>
@@ -171,6 +172,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/js/preflop_equity_nlhe.js"></script>
 <script src="/static/js/hand_analysis.js"></script>
 <script>
     // Player-controlled strings (nicknames) must never reach innerHTML unescaped.
@@ -271,9 +273,40 @@
     };
 
     let analysisTimer = null;
+    let equityToken = 0;
     function scheduleBoardAnalysis() {
         if (analysisTimer) clearTimeout(analysisTimer);
         analysisTimer = setTimeout(analyzeBoardStrength, 150);
+    }
+
+    function pct1(x) { return (x * 100).toFixed(1); }
+
+    // 精确摊牌胜率（对一名未知对手：枚举对手所有底牌 × 所有剩余公共牌）与 outs，在 Web Worker 里算（hand_analysis.js）
+    function renderEquity(equityEl, metaEl, variant, myCards, board, t0) {
+        const token = ++equityToken;
+        if (!equityEl) return;
+        equityEl.dataset.ms = '';
+        if (variant.name === 'plo') {
+            equityEl.innerHTML = '<span class="text-gray-500">' + I18N.t('奥马哈不计算精确摊牌胜率') + '</span>';
+            return;
+        }
+        if (!myCards) { equityEl.innerHTML = ''; return; }
+        equityEl.innerHTML = '<span class="text-gray-500">' + I18N.t('摊牌胜率计算中…') + '</span>';
+        HandAnalysis.equityAsync(variant, myCards, board).then(res => {
+            if (token !== equityToken || !res) return;      // a newer board/hand replaced this one
+            let html = `<span class="text-gray-400">${I18N.t('摊牌胜率:')}</span> <span class="text-green-400 font-semibold">${pct1(res.equity)}%</span>`
+                + ` <span class="text-gray-500">(${I18N.t('赢 {0}% · 平 {1}% · 输 {2}%', pct1(res.win / res.total), pct1(res.tie / res.total), pct1(res.lose / res.total))})</span>`;
+            if (res.outs && res.outs.behind > 0) {
+                const n = Number.isInteger(res.outs.avg) ? String(res.outs.avg) : res.outs.avg.toFixed(1);
+                html += `<div class="text-gray-400" title="${I18N.t('按当前领先我的对手手牌平均')}">${I18N.t('{0} 张 outs，下一张 {1}%', n, pct1(res.outs.prob))}</div>`;
+            } else if (res.outs) {
+                html += `<div class="text-gray-400">${I18N.t('当前没有对手手牌领先我')}</div>`;
+            }
+            equityEl.innerHTML = html;
+            const ms = performance.now() - t0;
+            equityEl.dataset.ms = ms.toFixed(1);
+            if (metaEl) metaEl.textContent = I18N.t('计算耗时 {0}ms', ms.toFixed(0));
+        });
     }
 
     function analyzeBoardStrength() {
@@ -282,7 +315,9 @@
         const myStrengthEl = document.getElementById('analysisMyStrength');
         const oppDistEl = document.getElementById('analysisOppDist');
         const metaEl = document.getElementById('analysisMeta');
+        const equityEl = document.getElementById('analysisEquity');
         if (!panel || !currentTableState) return;
+        if (equityEl) { equityToken++; equityEl.innerHTML = ''; equityEl.dataset.ms = ''; }
 
         // 仅纯人机练习（最多 1 名真人）启用；2 名及以上真人同桌时关闭，保证公平
         const humanCount = (currentTableState.players || []).filter(p => !p.is_bot).length;
@@ -299,6 +334,12 @@
         if (board.length < 3 || ['waiting', 'pre_flop', 'finished'].includes(stage)) {
             if (boardBestEl) boardBestEl.innerHTML = board.length < 3
                 ? '<span class="text-gray-500">🃏 ' + I18N.t('翻牌后显示牌型分析') + '</span>' : '';
+            // 翻牌前：169 类手牌对一手随机牌的精确胜率（德州，查表 static/js/preflop_equity_nlhe.js）
+            const pre = (stage === 'pre_flop' && board.length === 0)
+                ? HandAnalysis.preflopEquity(tableVariant(), myHoleCards) : null;
+            if (equityEl && pre) {
+                equityEl.innerHTML = `<span class="text-gray-400">${I18N.t('翻牌前对一手随机牌胜率:')}</span> <span class="text-green-400 font-semibold">${pct1(pre.equity)}%</span> <span class="text-gray-500">(${pre.cls})</span>`;
+            }
             if (myStrengthEl) myStrengthEl.innerHTML = '';
             if (oppDistEl) oppDistEl.innerHTML = '';
             if (metaEl) metaEl.textContent = '';
@@ -351,11 +392,15 @@
             }
 
             if (metaEl) metaEl.textContent = I18N.t('计算耗时 {0}ms', (performance.now() - t0).toFixed(0));
+
+            // 6. 精确摊牌胜率与 outs（Worker 里算，不阻塞界面）
+            renderEquity(equityEl, metaEl, variant, myCards, board, t0);
         }, 30);
     }
 
     document.addEventListener('DOMContentLoaded', function() {
         console.log('🎯 DOMContentLoaded 事件触发');
+        HandAnalysis.getWorker();   // 预先启动胜率 Worker，首个翻牌不用等它加载
         
         // 检查玩家登录状态
         const savedPlayer = localStorage.getItem('poker_player');
