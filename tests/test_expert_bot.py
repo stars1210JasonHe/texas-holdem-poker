@@ -266,9 +266,14 @@ def test_fallback_sb_above_switch_depth():
     same_as_advanced(build)
 
 
-def test_fallback_bb_facing_shove_above_25bb():
+def test_fallback_bb_facing_shove_above_25bb(tmp_path):
+    # push/fold table only: a shipped heads-up preflop table (25 bb covers 30 bb) would answer this node instead
+    shutil.copy(os.path.join(expert_tables.DATA_DIR, 'pushfold_hu.json'), tmp_path / 'pushfold_hu.json')
+
     def build(level):
-        return hu_bb_vs_shove(level, 30, 'AJo')
+        t, b = hu_bb_vs_shove(level, 30, 'AJo')
+        b.expert_tables = expert_tables.ExpertTables(str(tmp_path))
+        return t, b
     same_as_advanced(build)
 
 
