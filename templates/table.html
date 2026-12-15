@@ -649,20 +649,19 @@
             { value: 'beginner', name: '初级机器人', desc: '随机策略，适合新手练习' },
             { value: 'intermediate', name: '中级机器人', desc: '蒙特卡洛策略，有一定技巧' },
             { value: 'advanced', name: '高级机器人', desc: '复杂策略，会诈唬和分析' },
-            { value: 'god', name: '德州扑克之神', desc: '🔮 能看到所有手牌的作弊AI，绝对强大' },
-            { value: 'expert', name: '专家机器人', desc: '短筹码按均衡推弃表，其余同高级' }
+            { value: 'god', name: '德州扑克之神', desc: '🔮 能看到所有手牌的作弊AI，绝对强大' }
         ];
         
         let optionText = '选择机器人等级：\n\n';
         botLevels.forEach((bot, index) => {
             optionText += `${index + 1}. ${bot.name} - ${bot.desc}\n`;
         });
-        optionText += `\n输入数字 1-${botLevels.length} 选择机器人等级：`;
+        optionText += '\n输入数字 1-4 选择机器人等级：';
         
         const choice = prompt(optionText);
         const choiceNum = parseInt(choice);
         
-        if (choiceNum >= 1 && choiceNum <= botLevels.length) {
+        if (choiceNum >= 1 && choiceNum <= 4) {
             const selectedLevel = botLevels[choiceNum - 1].value;
             socket.emit('add_bot', { level: selectedLevel });
         }
@@ -1978,7 +1977,6 @@
             'beginner': '初级',
             'intermediate': '中级', 
             'advanced': '高级',
-            'expert': '专家',
             'god': '🔮德州之神'
         };
         

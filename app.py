@@ -616,8 +616,7 @@ def _process_bot_actions_locked(table_id: str):
                 BotLevel.BEGINNER: 1.0,      # 初级 1秒
                 BotLevel.INTERMEDIATE: 1.0,  # 中级 1秒
                 BotLevel.ADVANCED: 1.0,      # 高级 1秒
-                BotLevel.GOD: 1.0,           # 德州扑克之神 1秒
-                BotLevel.EXPERT: 1.0         # 专家 1秒
+                BotLevel.GOD: 1.0            # 德州扑克之神 1秒
             }
             delay = thinking_delays.get(current_player.bot_level, 0.0)
             
@@ -1778,8 +1777,7 @@ def handle_create_table(data):
                     'beginner': ['新手', '菜鸟', '学徒', '小白', '萌新'],
                     'intermediate': ['老司机', '高手', '大神', '专家', '老手'],
                     'advanced': ['大师', '传奇', '王者', '至尊', '无敌'],
-                    'god': ['德州之神', '扑克天神', '全知全能', '透视眼', '作弊之王'],
-                    'expert': ['宗师', '牌圣', '均衡师', '算神', '冷面']
+                    'god': ['德州之神', '扑克天神', '全知全能', '透视眼', '作弊之王']
                 }
 
                 for level, count in bots_config.items():
@@ -1955,9 +1953,6 @@ def handle_join_table(data):
                                 elif '大师' in db_player['nickname'] or '传奇' in db_player['nickname'] or '王者' in db_player['nickname'] or '至尊' in db_player['nickname'] or '无敌' in db_player['nickname']:
                                     level = BotLevel.ADVANCED
                                     print(f"  - 检测为高级机器人")
-                                elif any(n in db_player['nickname'] for n in ('宗师', '牌圣', '均衡师', '算神', '冷面')):
-                                    level = BotLevel.EXPERT
-                                    print(f"  - 检测为专家机器人")
                                 elif '德州之神' in db_player['nickname'] or '扑克天神' in db_player['nickname'] or '全知全能' in db_player['nickname'] or '透视眼' in db_player['nickname'] or '作弊之王' in db_player['nickname']:
                                     level = BotLevel.GOD
                                     print(f"  - 检测为德州扑克之神机器人")
@@ -2183,8 +2178,7 @@ def handle_add_bot(data):
             'beginner': ['新手', '菜鸟', '学徒', '小白', '萌新'],
             'intermediate': ['老司机', '高手', '大神', '专家', '老手'],
             'advanced': ['大师', '传奇', '王者', '至尊', '无敌'],
-            'god': ['德州之神', '扑克天神', '全知全能', '透视眼', '作弊之王'],
-            'expert': ['宗师', '牌圣', '均衡师', '算神', '冷面']
+            'god': ['德州之神', '扑克天神', '全知全能', '透视眼', '作弊之王']
         }
         
         available_names = bot_names.get(level_str, ['机器人'])

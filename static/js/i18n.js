@@ -240,8 +240,6 @@
         '初级机器人': 'Beginner Bot',
         '中级机器人': 'Intermediate Bot',
         '高级机器人': 'Advanced Bot',
-        '专家机器人': 'Expert Bot',
-        '短筹码按均衡推弃表，其余同高级': 'Short stacks: equilibrium push/fold; otherwise plays like Advanced',
         '德州扑克之神': 'Poker God',
         '能看到所有手牌的作弊AI': 'Cheating AI that sees every hand',
         '本地局域网多人游戏': 'Local multiplayer game',
