@@ -35,6 +35,9 @@ export POKER_PFSOLVE=/path/to/pfsolve(.exe)       # turns the feature on (when E
 export POKER_PFSOLVE_THREADS=2                    # solver threads per solve (default 2)
 export POKER_PFSOLVE_MAX_SECONDS=5                # per-solve time cap (default 5)
 export POKER_PFSOLVE_TIMEOUT=15                   # hard timeout per request (default cap + 10)
+export POKER_EXPERT_RIVER_RANGES=narrow           # ranges narrowed by the flop/turn actions (default chart;
+                                                  # docs/bots_expert/EXPECTED_RANGE.md, poker_engine/river_ranges.py)
+export POKER_RANGE_FLOOR=0.02                     # narrowing: smallest factor per contradicting action (default 0.02)
 ```
 One `pfsolve serve` process runs per Python process; it is started on the first river decision and restarted after
 a timeout, an error or a crash (that decision is played by ADVANCED and counted in `expert_stats`).

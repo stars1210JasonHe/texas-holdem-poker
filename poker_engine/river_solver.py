@@ -7,7 +7,9 @@ pre-registration):
 - a real bet or raise that is not on the menu is put into the tree at its exact pot percentage (the whole river is
   re-solved from its start), then the real river line is walked to the current decision;
 - ranges: both players' preflop-chart ranges for the preflop line actually played (product of the chart's action
-  probabilities along the line, per class), board cards removed, NOT narrowed by flop or turn actions;
+  probabilities along the line, per class), board cards removed, NOT narrowed by flop or turn actions (the
+  narrowed variant, ranges='narrow', is pre-registered separately in docs/bots_expert/EXPECTED_RANGE.md and lives
+  in poker_engine/river_ranges.py);
 - accuracy target 0.5% of the pot, a time cap per solve; the bot samples its action from the solved strategy of
   its own two cards.
 Anything that cannot be handled this way (feature off, no chart line, a line the tree cannot hold, a solver
@@ -484,13 +486,20 @@ def river_context(bot, game_state: Dict):
 
 
 def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
-           rng=random) -> Optional[Tuple[PlayerAction, int]]:
+           rng=random, ranges: str = 'chart') -> Optional[Tuple[PlayerAction, int]]:
     """The EXPERT river decision from a live solve, or None (the caller plays ADVANCED). Counts into
     bot.expert_stats: river_solver (decisions from the solver), river_solver_fail (timeout / error / dead process /
     reply that does not match the tree), river_no_line (no chart range for the preflop line), river_unmapped (the
     river line or the hero's hand cannot be put into the tree), river_capped (solve stopped by the time or
     iteration cap above the target; its strategy is still used), river_solves (fresh solves; the rest re-read the
-    held solve). Fresh solve wall times go to bot.river_solve_times."""
+    held solve). Fresh solve wall times go to bot.river_solve_times.
+
+    ranges: 'chart' (the preflop-chart ranges, EXPECTED_RIVER.md), 'narrow' (narrowed by the flop and turn actions,
+    poker_engine/river_ranges.py, EXPECTED_RANGE.md) or 'scrambled' (that narrowing computed on a wrong flop and turn:
+    the C-range negative control). With narrowing it also counts river_narrowed (decisions sent to the solver with
+    narrowed ranges), river_narrow_empty (decisions where a player's narrowed range was empty and the chart range
+    was used for that player) and river_narrow_skip (flop/turn actions the model does not cover, summed over
+    decisions); narrowing wall times go to bot.river_range_times."""
     ctx = river_context(bot, game_state)
     if ctx is None:
         return None
@@ -519,10 +528,11 @@ def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
     if scrambled:
         board = scrambled_board(board, hero_cards)
     ip_pos = 'SB'                                   # heads-up: the dealer (SB) is in position after the flop
-    spot = {'board': ''.join(board),
-            'range_oop': range_string(weights['BB'], board),
-            'range_ip': range_string(weights[ip_pos], board),
-            'tree': tree.config()}
+    if ranges in ('narrow', 'scrambled'):
+        r_oop, r_ip = _narrowed(bot, game_state, players, weights, board, hero_cards, bb, ranges == 'scrambled')
+    else:
+        r_oop, r_ip = range_string(weights['BB'], board), range_string(weights[ip_pos], board)
+    spot = {'board': ''.join(board), 'range_oop': r_oop, 'range_ip': r_ip, 'tree': tree.config()}
     cfg = settings()
     solve = {'max_iterations': cfg['max_iterations'], 'target_exploit_pct': cfg['target'], 'check_every': 10,
              'max_seconds': cfg['max_seconds'], 'storage': 'i16', 'algo': 'dcfr', 'gpu': False}
@@ -563,6 +573,34 @@ def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
     k = _sample(strategy, rng)
     stats['river_solver'] += 1
     return to_engine(bot, game_state, tree, st, *legal[k])
+
+
+def _narrowed(bot, game_state: Dict, players, weights, board: List[str], hero_cards: List[str], bb: int,
+              scramble_streets: bool) -> Tuple[str, str]:
+    """(range_oop, range_ip) narrowed by the flop and turn actions (river_ranges.narrow). board: the board fed to
+    the solver (its cards are removed from both ranges); the equities use the real flop and turn, or a wrong one
+    for the C-range control."""
+    from . import river_ranges
+    t0 = time.perf_counter()
+    real = [river_ranges.cint(card_str(c)) for c in game_state['community_cards']]
+    hero = [river_ranges.cint(c) for c in hero_cards]
+    streets = river_ranges.scrambled_streets(real, hero) if scramble_streets else real[:4]
+    opp = next(p for p in players if p is not bot)
+    me_pos = 'SB' if bot.is_dealer else 'BB'
+    opp_pos = 'BB' if me_pos == 'SB' else 'SB'
+    # each player's read of the other, as ADVANCED computes it: the hero's counts of the opponent, and the
+    # hero's counts of itself (what the opponent counts about the hero)
+    reads = {me_pos: bot._opponent_profile(opp.id), opp_pos: bot._opponent_profile(bot.id)}
+    log = [e for e in game_state['hand_actions'] if e['stage'] in ('flop', 'turn')]
+    w, info = river_ranges.narrow(weights, log, players, bb, [river_ranges.cint(c) for c in board], reads,
+                                  streets_board=streets)
+    stats = bot.expert_stats
+    stats['river_narrowed'] += 1
+    stats['river_narrow_skip'] += info['skipped']
+    if info['empty']:
+        stats['river_narrow_empty'] += 1
+    bot.river_range_times.append(time.perf_counter() - t0)
+    return river_ranges.range_string(w['BB']), river_ranges.range_string(w['SB'])
 
 
 def _sample(probs: Sequence[float], rng=random) -> int:

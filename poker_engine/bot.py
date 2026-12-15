@@ -53,10 +53,16 @@ class Bot(Player):
         # live river solve (poker_engine/river_solver.py): 'on', 'off' or 'scrambled' (negative control: a wrong
         # board is fed to the solver); None = the POKER_EXPERT_RIVER setting (default off)
         self.expert_river = None
+        # the ranges given to the river solve: 'chart', 'narrow' (narrowed by the flop and turn actions,
+        # poker_engine/river_ranges.py) or 'scrambled' (negative control); None = the POKER_EXPERT_RIVER_RANGES
+        # setting (default chart)
+        self.expert_river_ranges = None
         self.river_solve_times: List[float] = []
+        self.river_range_times: List[float] = []
         self.expert_stats = {'pushfold_sb': 0, 'pushfold_bb': 0, 'preflop_table': 0, 'advanced': 0,
                              'river_solver': 0, 'river_solver_fail': 0, 'river_no_line': 0, 'river_unmapped': 0,
-                             'river_capped': 0, 'river_solves': 0}
+                             'river_capped': 0, 'river_solves': 0, 'river_narrowed': 0, 'river_narrow_empty': 0,
+                             'river_narrow_skip': 0}
         self._expert_raises: List[str] = []
     
     def decide_action(self, game_state: Dict) -> Tuple[PlayerAction, int]:
@@ -407,7 +413,8 @@ class Bot(Player):
         if len(game_state.get('community_cards') or []) == 5:
             mode = self._expert_river_mode()
             if mode != 'off' and river_solver.available():
-                result = river_solver.decide(self, game_state, scrambled=(mode == 'scrambled'))
+                result = river_solver.decide(self, game_state, scrambled=(mode == 'scrambled'),
+                                             ranges=self._expert_river_ranges())
                 if result is not None:
                     return result
         self.expert_stats['advanced'] += 1
@@ -419,6 +426,13 @@ class Bot(Player):
             mode = {'1': 'on', 'on': 'on', 'scrambled': 'scrambled'}.get(
                 os.environ.get('POKER_EXPERT_RIVER', '0').strip().lower(), 'off')
         return mode
+
+    def _expert_river_ranges(self) -> str:
+        ranges = self.expert_river_ranges
+        if ranges is None:
+            setting = os.environ.get('POKER_EXPERT_RIVER_RANGES', 'chart').strip().lower()
+            ranges = 'narrow' if setting == 'narrow' else 'chart'
+        return ranges
 
     def _expert_preflop_context(self, game_state: Dict) -> Optional[Dict]:
         """The preflop situation, or None when it is not a blinds-structure NLHE preflop decision."""
@@ -619,7 +633,9 @@ class Bot(Player):
         """新一手牌开始：记录本手牌参与的对手，用于统计入池率等"""
         self.session_stats['hands_played'] += 1
         self._expert_raises = []
-        for pid in opponent_ids:
+        # the bot also keeps the same counts on itself (the table reports its own actions to it): what its opponents
+        # count about it, read by the EXPERT river range narrowing; no strategy reads its own entry
+        for pid in list(opponent_ids) + [self.id]:
             pattern = self._pattern(pid)
             pattern['hands'] += 1
             pattern['vpip_this_hand'] = False

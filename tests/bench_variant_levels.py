@@ -21,6 +21,9 @@ A side of a pair is a level name, optionally with options after slashes (EXPERT 
     expert/river=1         live river solve on (needs POKER_PFSOLVE = the pfsolve binary, else it plays river=0);
                            expert/river=0 (the default) off; expert/river=scrambled the negative control of
                            docs/bots_expert/EXPECTED_RIVER.md (the same solve fed a wrong board)
+    expert/ranges=narrow   the river solve's ranges narrowed by the flop and turn actions
+                           (docs/bots_expert/EXPECTED_RANGE.md); ranges=chart (the default) the preflop-chart
+                           ranges; ranges=scrambled the C-range negative control (narrowed on a wrong flop/turn)
 The chunk seeds depend on the full side strings, so `expert` and `expert/switch=20` get different deals.
 
 Reported, not used for any pass/fail (new, untested estimator): `allin_adjusted`, the same bb/100 with an all-in
@@ -55,7 +58,7 @@ def make_bot(player_id, name, spec, stack):
     bot = Bot(player_id, name, stack, BotLevel(level))
     for opt in opts:
         key, _, value = opt.partition('=')
-        if level != 'expert' or key not in ('switch', 'permuted', 'river'):
+        if level != 'expert' or key not in ('switch', 'permuted', 'river', 'ranges'):
             raise ValueError(f'unknown option {opt!r} for {level}')
         if key == 'switch':
             bot.expert_switch_bb = float(value)
@@ -64,6 +67,10 @@ def make_bot(player_id, name, spec, stack):
             if value not in modes:
                 raise ValueError(f'river={value!r}: use 1, 0 or scrambled')
             bot.expert_river = modes[value]
+        elif key == 'ranges':
+            if value not in ('chart', 'narrow', 'scrambled'):
+                raise ValueError(f'ranges={value!r}: use chart, narrow or scrambled')
+            bot.expert_river_ranges = value
         else:
             from poker_engine import expert_tables
             bot.expert_tables = expert_tables.ExpertTables(permutation=expert_tables.permutation(int(value)))
@@ -149,9 +156,11 @@ def run_chunk(variant_name, level_a, level_b, deals, seed, chunk, stack_bb=100):
         adjusted.append((e1 + e2) / BB)
     stats = {side: dict(bot.expert_stats) for side, bot in (('a', a), ('b', b))}
     times = {side: list(bot.river_solve_times) for side, bot in (('a', a), ('b', b))}
+    range_times = {side: list(bot.river_range_times) for side, bot in (('a', a), ('b', b))}
     return {'key': (variant_name, level_a, level_b), 'results': results, 'adjusted': adjusted,
             'unfinished': unfinished, 'chip_errors': conserved_bad, 'allin_hands_adjusted': allins,
-            'expert_stats': stats, 'river_solve_seconds': times, 'profile': bot_thresholds.source(),
+            'expert_stats': stats, 'river_solve_seconds': times, 'river_range_seconds': range_times,
+            'profile': bot_thresholds.source(),
             'seconds': time.perf_counter() - t0}
 
 
@@ -204,6 +213,13 @@ def summarize(variant_name, level_a, level_b, chunks):
     out['river_solve_seconds'] = {side: {'n': len(ts), 'median': _quantile(ts, 0.5), 'p95': _quantile(ts, 0.95),
                                          'max': max(ts), 'sum': sum(ts)}
                                   for side, ts in solve_times.items() if ts}
+    range_times = {}
+    for c in chunks:
+        for side, ts in c.get('river_range_seconds', {}).items():
+            range_times.setdefault(side, []).extend(ts)
+    out['river_range_seconds'] = {side: {'n': len(ts), 'median': _quantile(ts, 0.5), 'p95': _quantile(ts, 0.95),
+                                         'max': max(ts), 'sum': sum(ts)}
+                                  for side, ts in range_times.items() if ts}
     return out
 
 
@@ -246,6 +262,9 @@ def main():
         for side, st in r['river_solve_seconds'].items():
             print(f'{"":10} river solves ({side}): {st["n"]}, wall s median {st["median"]:.3f} p95 {st["p95"]:.3f} '
                   f'max {st["max"]:.3f}', flush=True)
+        for side, st in r['river_range_seconds'].items():
+            print(f'{"":10} range narrowing ({side}): {st["n"]} decisions, wall s median {st["median"]:.3f} '
+                  f'p95 {st["p95"]:.3f} max {st["max"]:.3f}', flush=True)
         if r['hands_per_second']:
             print(f'{"":10} {r["hands_per_second"]:.1f} hands/s per worker', flush=True)
     with open(a.out, 'w', encoding='utf-8', newline='\n') as f:

@@ -426,9 +426,10 @@ class Table:
             self.hand_actions.append({'stage': self.game_stage.value, 'player': player.id, 'action': act.value,
                                       'to': player.current_bet, 'all_in': player.chips == 0})
             self.last_actor_id = player.id  # action continues clockwise from here
-            # 通知其他机器人，用于对手建模（盲注不经过这里，不会计入主动入池）
+            # 通知机器人，用于对手建模（盲注不经过这里，不会计入主动入池）；行动的机器人自己也记一份
+            # (a bot also counts its own actions: what its opponents count about it)
             for other in self.players:
-                if isinstance(other, Bot) and other is not player:
+                if isinstance(other, Bot):
                     other.update_opponent_pattern(player.id, act, added, {'stage': self.game_stage.value})
             return {'success': True, 'action': act, 'amount': added, 'description': desc}
 
