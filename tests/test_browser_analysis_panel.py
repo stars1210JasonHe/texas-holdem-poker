@@ -1,4 +1,4 @@
-"""Browser smoke: the hand-analysis panel shows correct numbers in a Short Deck room and in a PLO room.
+"""Browser smoke: the hand-analysis panel shows correct numbers in a Short Deck, a PLO and a Hold'em room.
 
 One server (POKER_ASYNC_MODE=threading) on a free port that is not 8888, run from a temp dir; headless Chromium with
 --mute-audio. Per variant: create the room through the lobby with one bot, play check/call until it is my turn on
@@ -7,6 +7,9 @@ the flop or later, then read the panel together with the hole cards and board it
     settlement evaluator over every opponent hand (tests/hand_analysis_ref.engine_counts);
   - the opponent-combination count shown is C(unseen, 2) for Short Deck (36-card deck) and C(unseen, 4) for PLO;
   - Short Deck shows a best-board-hand line; PLO shows the 2+3 rule line instead.
+  - exact showdown equity (docs/EXPECTED_EQUITY.md): Short Deck and Hold'em show it, equal to the 0.1 shown to the
+    Python exact enumeration (tests/equity_ref.py), with outs on the flop/turn when a hand beats me now; PLO shows
+    the note that it is not computed.
 Browser and server are closed/killed at the end, pass or fail. Needs network for the CDN scripts the templates load.
 """
 import math
@@ -20,6 +23,7 @@ import urllib.request
 
 import pytest
 
+import equity_ref
 from hand_analysis_ref import engine_counts, from_js
 
 if os.environ.get('SKIP_BROWSER') == '1':
@@ -33,6 +37,8 @@ SNAPSHOT_JS = '''() => ({
     strength: document.getElementById('analysisMyStrength').innerText,
     boardLine: document.getElementById('analysisBoardBest').innerText,
     dist: document.getElementById('analysisOppDist').innerText,
+    equity: document.getElementById('analysisEquity').innerText,
+    equityMs: document.getElementById('analysisEquity').dataset.ms,
     hole: myHoleCards, board: currentTableState.community_cards, stage: currentTableState.game_stage,
     hand: currentTableState.hand_number})'''
 
@@ -84,7 +90,8 @@ def _panel_reading(page, variant, base):
     page.wait_for_url('**/lobby', timeout=15000)
     page.click('#createTableBtn')
     page.fill('#tableTitle', f'{variant}_panel_room')
-    page.click('label:has(#variantShortDeck)' if variant == 'short_deck' else 'label:has(#variantPlo)')
+    page.click({'short_deck': 'label:has(#variantShortDeck)', 'plo': 'label:has(#variantPlo)',
+                'nlhe': 'label:has(#variantNlhe)'}[variant])
     page.click('.bot-increase[data-level="intermediate"]')
     page.click('#createTableForm button[type="submit"]')
     page.wait_for_url('**/table/**', timeout=15000)
@@ -116,7 +123,8 @@ def _panel_reading(page, variant, base):
             continue
         snap = page.evaluate(SNAPSHOT_JS)
         my_turn = page.is_visible('#actionButtons')
-        if my_turn and len(snap['board'] or []) >= 3 and snap['hole'] and '%' in snap['strength']:
+        equity_ready = variant == 'plo' or ('%' in snap['equity'] and snap['equityMs'])
+        if my_turn and len(snap['board'] or []) >= 3 and snap['hole'] and '%' in snap['strength'] and equity_ready:
             time.sleep(0.8)                      # panel debounce (150 ms) + compute; then read again, must be stable
             again = page.evaluate(SNAPSHOT_JS)
             if again == snap:
@@ -150,20 +158,41 @@ def _check(variant, snap):
     exact = 100.0 * wins / total
     assert abs(shown - exact) <= 0.05 + 1e-9, (variant, hole, board, shown, exact)
     unseen = (36 if variant == 'short_deck' else 52) - len(hole) - len(board)
-    combos = math.comb(unseen, 2 if variant == 'short_deck' else 4)
+    combos = math.comb(unseen, 4 if variant == 'plo' else 2)
     assert total == combos
     assert re.search(rf'\b{combos}\b', snap['dist']), (combos, snap['dist'])
-    if variant == 'short_deck':
+    out = {'hole': hole, 'board': board, 'shown': shown, 'exact': round(exact, 3), 'combos': combos}
+    if variant != 'plo':
         assert snap['boardLine'].strip() and ('after the flop' not in snap['boardLine']
                                               and '翻牌后' not in snap['boardLine']), snap['boardLine']
-        assert not [c for c in hole + board if c[0] in '2345'], (hole, board)
+        if variant == 'short_deck':
+            assert not [c for c in hole + board if c[0] in '2345'], (hole, board)
+        sbt = bool(snap.get('straight_beats_trips'))
+        win, tie, lose = equity_ref.exact_counts(variant, hole, board, sbt)
+        eq = 100.0 * (win + tie / 2) / (win + tie + lose)
+        m = re.search(r'([\d.]+)%', snap['equity'])
+        assert m, snap['equity']
+        assert abs(float(m.group(1)) - eq) <= 0.05 + 1e-9, (variant, hole, board, snap['equity'], eq)
+        out.update(equity_shown=snap['equity'], equity_exact=round(eq, 3), equity_ms=snap['equityMs'])
+        if len(board) < 5:
+            behind, total = equity_ref.outs_counts(variant, hole, board, sbt)
+            if behind:
+                m = re.search(r'([\d.]+) 张 outs，下一张 ([\d.]+)%', snap['equity'])
+                assert m, snap['equity']
+                assert abs(float(m.group(1)) - total / behind) <= 0.05 + 1e-9, (snap['equity'], behind, total)
+                cards_left = unseen - 2
+                assert abs(float(m.group(2)) - 100.0 * total / (behind * cards_left)) <= 0.05 + 1e-9
+            else:
+                assert '没有对手手牌领先' in snap['equity'], snap['equity']
+            out['outs_exact'] = (behind, total)
     else:
         assert '2' in snap['boardLine'] and '3' in snap['boardLine'], snap['boardLine']
         assert len(hole) == 4
-    return {'hole': hole, 'board': board, 'shown': shown, 'exact': round(exact, 3), 'combos': combos}
+        assert '奥马哈不计算精确摊牌胜率' in snap['equity'], snap['equity']
+    return out
 
 
-def test_analysis_panel_in_short_deck_and_plo_rooms(tmp_path):
+def test_analysis_panel_in_short_deck_plo_and_holdem_rooms(tmp_path):
     port = _free_port()
     base = f'http://127.0.0.1:{port}'
     env = dict(os.environ, POKER_ASYNC_MODE='threading', POKER_PORT=str(port), POKER_HOST='127.0.0.1',
@@ -180,7 +209,7 @@ def test_analysis_panel_in_short_deck_and_plo_rooms(tmp_path):
         assert server.poll() is None, 'our server exited: the answer came from another process'
         with playwright.sync_playwright() as p:
             browser = p.chromium.launch(headless=True, args=['--mute-audio'])
-            for variant in ('short_deck', 'plo'):
+            for variant in ('short_deck', 'plo', 'nlhe'):
                 ctx = browser.new_context()
                 page = ctx.new_page()
                 page.on('dialog', lambda d: d.dismiss())
@@ -198,4 +227,4 @@ def test_analysis_panel_in_short_deck_and_plo_rooms(tmp_path):
             _kill_tree(server)
         log.close()
     print('\npanel readings:', seen)
-    assert set(seen) == {'short_deck', 'plo'}
+    assert set(seen) == {'short_deck', 'plo', 'nlhe'}
