@@ -2,6 +2,7 @@
 (reported only)."""
 import os
 import random
+import time
 import sys
 
 import pytest
@@ -13,6 +14,13 @@ import bench_variant_levels as bench  # noqa: E402
 from poker_engine.bot import BotLevel  # noqa: E402
 from poker_engine.card import Card, Rank, Suit  # noqa: E402
 from poker_engine import expert_tables  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _restore_sleep(monkeypatch):
+    """run_chunk replaces time.sleep with a no-op for the whole process (it is meant for worker processes). Put the
+    real one back afterwards, or later tests that wait with time.sleep (the browser tests) stop waiting."""
+    monkeypatch.setattr(time, 'sleep', time.sleep)
 
 
 def test_side_specs():
