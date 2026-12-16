@@ -26,6 +26,9 @@ A side of a pair is a level name, optionally with options after slashes (EXPERT 
                            ranges; ranges=scrambled the C-range negative control (narrowed on a wrong flop/turn)
     expert/sixmax=1        6-max: read the 6-max preflop charts and solve 6-max rivers with two live players
                            (docs/bots_expert/EXPECTED_MULTIWAY.md); sixmax=0 off (the default: POKER_EXPERT_6MAX)
+    expert/riverbet=advanced  with the river solve on: a river decision with nothing to call is ADVANCED's (bet/check
+                           and size), the solve decides only when facing a bet
+                           (docs/bots_expert/EXPECTED_RIVER_FIRST_BET.md); riverbet=solver (the default) as before
     expert/ranges=freq     6-max: on the "called one open" line, the opponent's range from its observed preflop
                            frequencies when the gate lets it in (docs/bots_expert/EXPECTED_FREQ_RANGE.md);
                            ranges=oracle the same line from INTERMEDIATE's own preflop rule (a diagnostic; --seats 6
@@ -89,7 +92,7 @@ def make_bot(player_id, name, spec, stack):
     permuted = None
     for opt in opts:
         key, _, value = opt.partition('=')
-        if level != 'expert' or key not in ('switch', 'permuted', 'river', 'ranges', 'sixmax'):
+        if level != 'expert' or key not in ('switch', 'permuted', 'river', 'ranges', 'sixmax', 'riverbet'):
             raise ValueError(f'unknown option {opt!r} for {level}')
         if key == 'sixmax':
             if value not in ('0', '1'):
@@ -102,6 +105,10 @@ def make_bot(player_id, name, spec, stack):
             if value not in modes:
                 raise ValueError(f'river={value!r}: use 1, 0 or scrambled')
             bot.expert_river = modes[value]
+        elif key == 'riverbet':
+            if value not in ('solver', 'advanced'):
+                raise ValueError(f'riverbet={value!r}: use solver or advanced')
+            bot.expert_river_bet = value
         elif key == 'ranges':
             if value not in ('chart', 'narrow', 'scrambled', 'freq', 'oracle'):
                 raise ValueError(f'ranges={value!r}: use chart, narrow, scrambled, freq or oracle')
@@ -206,7 +213,7 @@ def run_chunk(variant_name, level_a, level_b, deals, seed, chunk, stack_bb=100):
 # ---------- 6 seats: paired replay of one hero seat (docs/bots_expert/EXPECTED_MULTIWAY.md) ----------
 
 SEATS6 = 6
-RIVER_ONLY_OPTIONS = ('river', 'ranges')
+RIVER_ONLY_OPTIONS = ('river', 'ranges', 'riverbet')
 
 
 def _spec_options(spec):

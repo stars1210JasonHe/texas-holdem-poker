@@ -131,6 +131,14 @@ def divergence(control_river, treatment_river):
     return 'same'
 
 
+def solver_river_checks(rec):
+    """Hero river checks decided by the solve in one record (a check means nothing to call; with
+    riverbet=advanced there must be none: docs/bots_expert/EXPECTED_RIVER_FIRST_BET.md K7). The hero's river
+    decisions and river actions are paired in order (an unaligned record is counted by the alignment check)."""
+    decs = [src for street, src in rec['dec'] if street == 'river']
+    return sum(kind == 'check' and src == 'river_solver' for (kind, _), src in zip(rec['river'], decs))
+
+
 def group_of(label):
     return GROUPS.get(label, 'other')
 
@@ -263,6 +271,7 @@ def summarize(records, worlds, x, bb, x_reference=None):
     align = {spec: sum(not r['aligned'] for r in records if r['world'] == w) for w, spec, _ in worlds}
     unattributed = {spec: sum(src == 'unattributed' for r in records if r['world'] == w for _, src in r['dec'])
                     for w, spec, _ in worlds}
+    solver_checks = {spec: sum(solver_river_checks(r) for r in records if r['world'] == w) for w, spec, _ in worlds}
     out['checks'] = {'sum_errors': sum_errors, 'x_errors': x_errors, 'alignment_errors': align,
-                     'unattributed_decisions': unattributed}
+                     'unattributed_decisions': unattributed, 'river_solver_checks': solver_checks}
     return out

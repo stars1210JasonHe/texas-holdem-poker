@@ -63,6 +63,10 @@ class Bot(Player):
         # count opponents' preflop actions at 6-max chart nodes vs one open (poker_engine/freq_ranges.py); None = on
         # exactly when the river ranges are 'freq'
         self.expert_preflop_counts = None
+        # who decides a river decision with nothing to call when the live solve is on: 'solver' (as every other river
+        # decision) or 'advanced' (ADVANCED's bet/check rule and size; the solve only when facing a bet,
+        # docs/bots_expert/EXPECTED_RIVER_FIRST_BET.md); None = the POKER_EXPERT_RIVER_BET setting (default solver)
+        self.expert_river_bet = None
         # 6-max: read the shipped 6-max preflop charts and solve 6-max rivers with two live players
         # (docs/bots_expert/EXPECTED_MULTIWAY.md); None = the POKER_EXPERT_6MAX setting (default off)
         self.expert_sixmax = None
@@ -72,7 +76,8 @@ class Bot(Player):
                              'river_solver': 0, 'river_solver_fail': 0, 'river_no_line': 0, 'river_unmapped': 0,
                              'river_capped': 0, 'river_solves': 0, 'river_narrowed': 0, 'river_narrow_empty': 0,
                              'river_narrow_skip': 0, 'river_6max_hu': 0, 'river_multiway': 0,
-                             'river_range_line': 0, 'river_range_gate_in': 0, 'river_range_replaced': 0}
+                             'river_range_line': 0, 'river_range_gate_in': 0, 'river_range_replaced': 0,
+                             'river_bet_advanced': 0}
         self._expert_raises: List[str] = []
     
     def decide_action(self, game_state: Dict) -> Tuple[PlayerAction, int]:
@@ -424,6 +429,11 @@ class Bot(Player):
                 return result
         if len(game_state.get('community_cards') or []) == 5:
             mode = self._expert_river_mode()
+            if (mode != 'off' and river_solver.available() and self._expert_river_bet() == 'advanced'
+                    and game_state.get('to_call', 0) <= 0):
+                # EXPECTED_RIVER_FIRST_BET.md: the hero can bet -> ADVANCED decides (bet/check and size), no solve
+                self.expert_stats['river_bet_advanced'] += 1
+                mode = 'off'
             if mode != 'off' and river_solver.available():
                 result = river_solver.decide(self, game_state, scrambled=(mode == 'scrambled'),
                                              ranges=self._expert_river_ranges(), sixmax=self._expert_sixmax())
@@ -438,6 +448,12 @@ class Bot(Player):
             mode = {'1': 'on', 'on': 'on', 'scrambled': 'scrambled'}.get(
                 os.environ.get('POKER_EXPERT_RIVER', '0').strip().lower(), 'off')
         return mode
+
+    def _expert_river_bet(self) -> str:
+        setting = self.expert_river_bet
+        if setting is None:
+            setting = os.environ.get('POKER_EXPERT_RIVER_BET', 'solver').strip().lower()
+        return 'advanced' if setting == 'advanced' else 'solver'
 
     def _expert_sixmax(self) -> bool:
         return expert_tables.sixmax_on() if self.expert_sixmax is None else bool(self.expert_sixmax)
