@@ -17,7 +17,15 @@ stop rule (3 h) stopped the series after B2. **No default changes.**
 |---|---|---|---|---|---|
 | B1 | expert, 50 bb | **+10.98 [+8.87, +13.10]** | +8.64 [+6.37, +10.92] | +2.34 [-0.49, +5.17] | -30.24 [-35.02, -25.46] |
 | B2 | intermediate, 50 bb | **+13.04 [+10.16, +15.92]** | **+19.58 [+16.83, +22.33]** | -6.54 [-10.34, -2.74] | -49.31 [-55.05, -43.57] |
-| B3 | intermediate, 100 bb | not run | not run | not run | (not planned) |
+| B3 | intermediate, 100 bb | running (expected below) | running | running | (not planned) |
+| B3 expected | written 2026-12-16 ~19:30 UTC, before the run | +18 (CI about +-5) | +20 (CI about +-4) | -2 (CI about +-6) | |
+
+**B3 expected, the basis** (written before the run, at 93a5355): the 100 bb loss-source run (L2, seed 16) had T1
+minus C0 -0.77, with -13.93 (less aggressive), -2.65 (more aggressive) and -4.25 (sizing) on the betting side. At
+50 bb, A minus C0 was close to T1 minus C0 plus those betting-side losses, so at 100 bb: -0.77 + 13.93 + 2.65 + 4.25
+= +20.1, rounded down to +18 for new deals and for the betting-side groups of B3 possibly being smaller. Expected bar
+outcomes at 100 bb: bar 1 (A minus T1, lower CI > 0) pass, bar 2 (A minus C0, lower CI > 0) pass. B3 runs at origin
+93a5355, same arms (A, T1; control C0), seed 17, 20,000 deals, `--loss-source`, cap 3 h from 19:29 UTC.
 
 A minus T1 is the paired difference of the two per-deal lists (each treatment minus C0 on the same deal), recomputed
 from the JSON (`results[].per_deal`); the bench prints the same pairs.
