@@ -427,10 +427,15 @@ class Table:
                                       'to': player.current_bet, 'all_in': player.chips == 0})
             self.last_actor_id = player.id  # action continues clockwise from here
             # 通知机器人，用于对手建模（盲注不经过这里，不会计入主动入池）；行动的机器人自己也记一份
-            # (a bot also counts its own actions: what its opponents count about it)
+            # (a bot also counts its own actions: what its opponents count about it); the context also carries this
+            # hand's log (this action is its last entry), the players dealt in and the big blind (read only by the
+            # EXPERT preflop-frequency counts, poker_engine/freq_ranges.py)
+            dealt = self._participants()
             for other in self.players:
                 if isinstance(other, Bot):
-                    other.update_opponent_pattern(player.id, act, added, {'stage': self.game_stage.value})
+                    other.update_opponent_pattern(player.id, act, added,
+                                                  {'stage': self.game_stage.value, 'hand_actions': self.hand_actions,
+                                                   'hand_players': dealt, 'big_blind': self.big_blind})
             return {'success': True, 'action': act, 'amount': added, 'description': desc}
 
         def reject(msg):

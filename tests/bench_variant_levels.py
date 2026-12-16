@@ -26,6 +26,10 @@ A side of a pair is a level name, optionally with options after slashes (EXPERT 
                            ranges; ranges=scrambled the C-range negative control (narrowed on a wrong flop/turn)
     expert/sixmax=1        6-max: read the 6-max preflop charts and solve 6-max rivers with two live players
                            (docs/bots_expert/EXPECTED_MULTIWAY.md); sixmax=0 off (the default: POKER_EXPERT_6MAX)
+    expert/ranges=freq     6-max: on the "called one open" line, the opponent's range from its observed preflop
+                           frequencies when the gate lets it in (docs/bots_expert/EXPECTED_FREQ_RANGE.md);
+                           ranges=oracle the same line from INTERMEDIATE's own preflop rule (a diagnostic; --seats 6
+                           refuses it unless --field is intermediate)
 The chunk seeds depend on the full side strings, so `expert` and `expert/switch=20` get different deals.
 
 --seats 6 (docs/bots_expert/EXPECTED_MULTIWAY.md): 6-max paired replay of one hero seat. Each --pairs item is
@@ -41,6 +45,10 @@ exactly (pairing_mismatches). Chunk seeds depend on the variant, field and contr
 treatments of a run play the same deals and their differences are reported paired.
 --range-fit (6 seats, docs/bots_expert/EXPECTED_RANGE_FIT.md): read-only; per treatment world and hand, how well the
 opponent ranges of the hero's first solved river decision fit the opponent's actual hand (tests/range_fit.py).
+With a ranges=freq treatment the hero of every world counts the field's preflop actions at chart nodes vs one open
+(the counts are part of the opponent-model memory, so they follow the warm-up and snapshot rule).
+--sample-check (6 seats, docs/bots_expert/EXPECTED_FREQ_RANGE.md): plays only the warm-up of chunk 0 of each run
+(the same hands as the scored run's chunk 0) and reports those counts per opponent (n, calls, raises).
 
 Reported, not used for any pass/fail (new, untested estimator): `allin_adjusted`, the same bb/100 with an all-in
 EV adjustment (a control variate). When both players are all in before the river (no more betting possible), the
@@ -90,8 +98,8 @@ def make_bot(player_id, name, spec, stack):
                 raise ValueError(f'river={value!r}: use 1, 0 or scrambled')
             bot.expert_river = modes[value]
         elif key == 'ranges':
-            if value not in ('chart', 'narrow', 'scrambled'):
-                raise ValueError(f'ranges={value!r}: use chart, narrow or scrambled')
+            if value not in ('chart', 'narrow', 'scrambled', 'freq', 'oracle'):
+                raise ValueError(f'ranges={value!r}: use chart, narrow, scrambled, freq or oracle')
             bot.expert_river_ranges = value
         else:
             permuted = int(value)
@@ -213,6 +221,25 @@ def check_river_only(treatment, control):
                          f'({", ".join(RIVER_ONLY_OPTIONS)}); use --replay-all')
 
 
+ORACLE_FIELD = 'intermediate'
+
+
+def check_oracle_field(specs, field):
+    """ranges=oracle copies INTERMEDIATE's preflop rule: refused unless the field is intermediate."""
+    for spec in specs:
+        if _spec_options(spec)[1].get('ranges') == 'oracle' and field != ORACLE_FIELD:
+            raise ValueError(f'{spec!r}: ranges=oracle needs --field {ORACLE_FIELD} (got {field!r})')
+
+
+def counts_needed(specs):
+    """The heroes count the field's preflop actions (freq_ranges) when a treatment reads them."""
+    return any(_spec_options(spec)[1].get('ranges') == 'freq' for spec in specs)
+
+
+def chunk_seed6(variant_name, field, control, seed, chunk):
+    return seed * 1_000_003 + chunk * 7919 + zlib.crc32(f'{variant_name}:6max:{field}:{control}'.encode())
+
+
 def _world(hero_spec, field_spec, stack):
     hero = make_bot('h', 'H', hero_spec, stack)
     return hero, [make_bot(f'f{i}', f'F{i}', field_spec, stack) for i in range(1, SEATS6)]
@@ -295,11 +322,15 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
     if not replay_all:
         for tr in treatments:
             check_river_only(tr, control)
+    check_oracle_field(treatments, field)
     variant = Variant.by_name(variant_name)
     stack = int(round(stack_bb * BB))
-    chunk_seed = seed * 1_000_003 + chunk * 7919 + zlib.crc32(f'{variant_name}:6max:{field}:{control}'.encode())
+    chunk_seed = chunk_seed6(variant_name, field, control, seed, chunk)
     rng = random.Random(chunk_seed)
     worlds = [_world(control, field, stack)] + [_world(tr, field, stack) for tr in treatments]
+    if counts_needed(treatments):
+        for hero, _ in worlds:
+            hero.expert_preflop_counts = True
     c_hero, c_field = worlds[0]
     seen = {'river': 0, 'hu': 0, 'multiway': 0}
     _probe_rivers(c_hero, seen)
@@ -307,6 +338,11 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
     for w in range(warmup):
         _play6(variant, _seating(c_hero, c_field, w % SEATS6), rng.randrange(1 << 30), stack)
     memory = _memory([c_hero] + c_field)
+    counts = None
+    if c_hero.expert_preflop_counts:
+        from poker_engine import freq_ranges
+        counts = {b.id: dict((c_hero.opponent_patterns.get(b.id) or {}).get(freq_ranges.COUNT_KEY)
+                             or freq_ranges.new_counts()) for b in c_field}
     observer, errors0 = None, river_solver_module().observer_errors
     if range_fit:
         import range_fit as rf
@@ -364,12 +400,36 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
         fit_records = [dict(r, chunk=chunk) for r in observer.records]
     return {'key': (variant_name, tuple(treatments), control, field), 'x': x, 'unfinished': unfinished,
             'range_fit': fit_records, 'observer_errors': river_solver_module().observer_errors - errors0,
+            'warmup_counts': counts,
             'chip_errors': chip_errors, 'played': played, 'checked': checked, 'mismatches': mismatches,
             'exposure': exposure,
             'expert_stats': [dict(h.expert_stats) for h, _ in worlds],
             'river_solve_seconds': [list(h.river_solve_times) for h, _ in worlds],
             'river_range_seconds': [list(h.river_range_times) for h, _ in worlds],
             'profile': bot_thresholds.source(), 'seconds': time.perf_counter() - t0}
+
+
+def warmup_counts(variant_name, control, field, seed, chunk, stack_bb=100, warmup=100):
+    """The sample check of docs/bots_expert/EXPECTED_FREQ_RANGE.md: the warm-up of run_chunk6's chunk `chunk` (the same
+    hands: same chunk seed, seating and control hero, counting on), nothing scored. Returns the control hero's
+    counts per field opponent."""
+    time.sleep = lambda s: None
+    from poker_engine.variant import Variant
+    from poker_engine import freq_ranges
+    variant = Variant.by_name(variant_name)
+    stack = int(round(stack_bb * BB))
+    rng = random.Random(chunk_seed6(variant_name, field, control, seed, chunk))
+    hero, fld = _world(control, field, stack)
+    hero.expert_preflop_counts = True
+    for w in range(warmup):
+        _play6(variant, _seating(hero, fld, w % SEATS6), rng.randrange(1 << 30), stack)
+    return {'key': (variant_name, control, field), 'chunk': chunk, 'warmup': warmup,
+            'counts': {b.id: dict((hero.opponent_patterns.get(b.id) or {}).get(freq_ranges.COUNT_KEY)
+                                  or freq_ranges.new_counts()) for b in fld}}
+
+
+def _job_counts(args):
+    return warmup_counts(*args)
 
 
 def river_solver_module():
@@ -425,8 +485,12 @@ def summarize6(variant_name, treatments, control, field, chunks):
             import range_fit as rf
             recs = [r for c in chunks for r in c['range_fit'] if r['world'] == w]
             out[-1]['observer_errors'] = sum(c['observer_errors'] for c in chunks)
-            out[-1]['range_fit'] = {kind: rf.summarize(recs, kind) for kind in ('chart', 'narrow')}
+            out[-1]['range_fit'] = {kind: rf.summarize(recs, kind) for kind in rf.KINDS}
+            out[-1]['range_fit_gate'] = rf.gate_summary(recs)
             out[-1]['range_fit_records'] = [{k: v for k, v in r.items() if k != 'world'} for r in recs]
+        if chunks[0].get('warmup_counts') is not None:
+            out[-1]['warmup_counts'] = [dict(c['warmup_counts'][pid], chunk=i, opponent=pid)
+                                        for i, c in enumerate(chunks) for pid in sorted(c['warmup_counts'])]
     diffs = []
     for i in range(len(treatments)):
         for j in range(i + 1, len(treatments)):
@@ -527,6 +591,9 @@ def main():
                          'docs/bots_expert/EXPECTED_RANGE_FIT.md)')
     ap.add_argument('--replay-all', action='store_true',
                     help='6 seats: play every hand in every world (any treatment allowed)')
+    ap.add_argument('--sample-check', action='store_true',
+                    help='6 seats: only the warm-up of chunk 0 per run, report the preflop counts per opponent '
+                         '(docs/bots_expert/EXPECTED_FREQ_RANGE.md)')
     a = ap.parse_args()
     if a.seats == SEATS6:
         return main6(a)
@@ -577,6 +644,9 @@ def main6(a):
         if not a.replay_all:
             for tr in trs:
                 check_river_only(tr, control)
+        check_oracle_field(trs, a.field)
+    if a.sample_check:
+        return sample_check(a, runs)
     per = a.deals // a.chunks
     jobs = [(v, trs, control, a.field, per, a.seed, c, a.stack_bb, a.warmup, a.verify_every, a.replay_all,
              a.range_fit)
@@ -613,9 +683,15 @@ def main6(a):
             if 'range_fit' not in r:
                 continue
             print(f'{"":10} range fit, world {r["a"]} (observer errors {r["observer_errors"]}):', flush=True)
+            gs = r.get('range_fit_gate')
+            if gs:
+                print(f'{"":12} gate: {gs}', flush=True)
             for kind, f in r['range_fit'].items():
                 if not f['n']:
                     continue
+                if 'floor_hit' in f:
+                    print(f'{"":12} {kind:10} n {f["n"]} floor hit {f["floor_hit"]:.3f} (n {f["floor_hit_n"]})',
+                          flush=True)
                 g = f['gain_link']
                 gl = (f'gain link tail-head {g["diff"]:+.2f} bb [{g["ci95"][0]:+.2f}, {g["ci95"][1]:+.2f}] '
                       f'(tail n {g["tail_n"]} {g["tail_mean"]:+.2f}, head n {g["head_n"]} {g["head_mean"]:+.2f})'
@@ -628,6 +704,24 @@ def main6(a):
             print(f'{"":10} {rs[0]["hands_per_second"]:.1f} hands/s per worker (all worlds)', flush=True)
     with open(a.out, 'w', encoding='utf-8', newline='\n') as f:
         json.dump({'args': vars(a), 'results': results, 'differences': diffs}, f, indent=1)
+
+
+def sample_check(a, runs):
+    """--sample-check: chunk 0's warm-up of each run, counts per opponent; median and quartiles of n."""
+    jobs = [(v, control, a.field, a.seed, 0, a.stack_bb, a.warmup) for (v, _, control) in runs]
+    with ProcessPoolExecutor(min(a.workers, len(jobs))) as pool:
+        out = list(pool.map(_job_counts, jobs))
+    for r in out:
+        ns = sorted(c['n'] for c in r['counts'].values())
+        q = {'min': ns[0], 'q1': _quantile(ns, 0.25), 'median': _quantile(ns, 0.5), 'q3': _quantile(ns, 0.75),
+             'max': ns[-1]}
+        r['n_quantiles'] = q
+        print(f'{r["key"][0]:10} sample check, field {a.field}, control {r["key"][1]}, chunk 0, warm-up '
+              f'{r["warmup"]}: n per opponent {ns}; median {q["median"]}, quartiles {q["q1"]} / {q["q3"]}', flush=True)
+        for pid, c in sorted(r['counts'].items()):
+            print(f'{"":10} {pid}: {c}', flush=True)
+    with open(a.out, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump({'args': vars(a), 'sample_check': out}, f, indent=1)
 
 
 if __name__ == '__main__':

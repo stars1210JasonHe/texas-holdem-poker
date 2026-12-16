@@ -14,6 +14,7 @@ from .variant import Variant
 from . import bot_thresholds
 from . import expert_tables
 from . import river_solver
+from . import freq_ranges
 import itertools
 import math
 import os
@@ -55,8 +56,13 @@ class Bot(Player):
         self.expert_river = None
         # the ranges given to the river solve: 'chart', 'narrow' (narrowed by the flop and turn actions,
         # poker_engine/river_ranges.py) or 'scrambled' (negative control); None = the POKER_EXPERT_RIVER_RANGES
-        # setting (default chart)
+        # setting (default chart); also 'freq' (the opponent's range on the "called one open" line from its observed
+        # preflop frequencies) and 'oracle' (that range from INTERMEDIATE's own preflop rule, a diagnostic only),
+        # docs/bots_expert/EXPECTED_FREQ_RANGE.md
         self.expert_river_ranges = None
+        # count opponents' preflop actions at 6-max chart nodes vs one open (poker_engine/freq_ranges.py); None = on
+        # exactly when the river ranges are 'freq'
+        self.expert_preflop_counts = None
         # 6-max: read the shipped 6-max preflop charts and solve 6-max rivers with two live players
         # (docs/bots_expert/EXPECTED_MULTIWAY.md); None = the POKER_EXPERT_6MAX setting (default off)
         self.expert_sixmax = None
@@ -65,7 +71,8 @@ class Bot(Player):
         self.expert_stats = {'pushfold_sb': 0, 'pushfold_bb': 0, 'preflop_table': 0, 'advanced': 0,
                              'river_solver': 0, 'river_solver_fail': 0, 'river_no_line': 0, 'river_unmapped': 0,
                              'river_capped': 0, 'river_solves': 0, 'river_narrowed': 0, 'river_narrow_empty': 0,
-                             'river_narrow_skip': 0, 'river_6max_hu': 0, 'river_multiway': 0}
+                             'river_narrow_skip': 0, 'river_6max_hu': 0, 'river_multiway': 0,
+                             'river_range_line': 0, 'river_range_gate_in': 0, 'river_range_replaced': 0}
         self._expert_raises: List[str] = []
     
     def decide_action(self, game_state: Dict) -> Tuple[PlayerAction, int]:
@@ -446,8 +453,26 @@ class Bot(Player):
         ranges = self.expert_river_ranges
         if ranges is None:
             setting = os.environ.get('POKER_EXPERT_RIVER_RANGES', 'chart').strip().lower()
-            ranges = 'narrow' if setting == 'narrow' else 'chart'
+            ranges = setting if setting in ('narrow', 'freq') else 'chart'
         return ranges
+
+    def _expert_counts_on(self) -> bool:
+        if self.bot_level != BotLevel.EXPERT:
+            return False
+        on = self.expert_preflop_counts
+        return self._expert_river_ranges() == 'freq' if on is None else bool(on)
+
+    def _count_preflop_node(self, player_id: str, context: Dict):
+        """Record an opponent's action taken at a 6-max chart node vs one open (EXPECTED_FREQ_RANGE.md): the table's
+        context carries this hand's log (the action is its last entry), the players dealt in and the big blind."""
+        log, dealt, bb = context.get('hand_actions'), context.get('hand_players'), context.get('big_blind')
+        if not log or not dealt or not bb or log[-1].get('player') != player_id:
+            return
+        obs = freq_ranges.vs_open_observation(log[-1], log[:-1], dealt, bb, self._expert_tables_in_use())
+        if obs is None:
+            return
+        counts = self._pattern(player_id).setdefault(freq_ranges.COUNT_KEY, freq_ranges.new_counts())
+        freq_ranges.record(counts, *obs)
 
     def _expert_preflop_context(self, game_state: Dict) -> Optional[Dict]:
         """The preflop situation, or None when it is not a blinds-structure NLHE preflop decision."""
@@ -676,6 +701,8 @@ class Bot(Player):
             pattern['passive'] += 1
         elif action == PlayerAction.FOLD:
             pattern['folds'] += 1
+        if preflop and player_id != self.id and self._expert_counts_on():
+            self._count_preflop_node(player_id, context)
 
     def _pattern(self, player_id: str) -> Dict:
         if player_id not in self.opponent_patterns:

@@ -9,6 +9,13 @@ range type (chart, narrow):
     ig     log2(w(actual) / W x live count), non-misses only: gain over a uniform range, in bits
 plus m for a combo drawn uniformly from the live combos (private RNG: the global random is never touched).
 Live combos touch neither the real board nor the hero's cards.
+
+With ranges=freq / oracle (docs/bots_expert/EXPECTED_FREQ_RANGE.md) a record also has, per world:
+    freq / oracle   the fit of the opponent range the solve actually used (the replacement range on the
+                    "called one open" line, else the chart), plus floor_hit = 1 if the actual combo's weight is at
+                    the floor (None when the chart was used: the chart has no floor)
+    freq_built      (freq world, on that line) the fit of the frequency range whether or not the gate let it in
+    line, gate_in, gate_n, z_call, z_raise   the line flag and the opponent's gate (freq world)
 """
 import math
 import random
@@ -17,6 +24,7 @@ import zlib
 from poker_engine import river_ranges, river_solver
 
 COMBO_OF = {frozenset(c): c for c in river_ranges.ALL_COMBOS}
+KINDS = ('chart', 'narrow', 'freq', 'oracle', 'freq_built')
 
 
 def combo_of(cards):
@@ -117,7 +125,28 @@ class Observer:
                'chart': fit(chart_weights(payload['chart']), dead, actual, rand_combo)}
         if payload.get('narrowed') is not None:
             rec['narrow'] = fit(payload['narrowed'], dead, actual, rand_combo)
+        kind = payload.get('ranges')
+        if kind in ('freq', 'oracle'):
+            fl = payload['floor']
+            used = payload.get('opp_range')
+            rec[kind] = _fit_floor(used if used is not None else payload['chart'], dead, actual, rand_combo,
+                                   fl if used is not None else None)
+            rec['line'] = payload['line_called_open']
+            g = payload.get('gate')
+            if g is not None:
+                rec.update({'gate_in': int(g['in']), 'gate_n': g['n'], 'z_call': g['z_call'], 'z_raise': g['z_raise']})
+            if payload.get('freq_built') is not None:
+                rec['freq_built'] = _fit_floor(payload['freq_built'], dead, actual, rand_combo, fl)
         self.current = rec
+
+
+def _fit_floor(class_weights, dead, actual, rand_combo, fl):
+    """fit() of a 169-class range, plus floor_hit (None when fl is None)."""
+    w = chart_weights(class_weights)
+    out = fit(w, dead, actual, rand_combo)
+    if out is not None:
+        out['floor_hit'] = None if fl is None else int(w[actual] <= fl + 1e-12)
+    return out
 
 
 # ---------- summaries ----------
@@ -150,6 +179,9 @@ def summarize(records, kind):
            'top_half_cover': sum(1 for x in ms if x <= 0.5) / n,
            'ig_mean': _mean_sd(igs)[0], 'ig_n': len(igs),
            'm_random_mean': _mean_sd(rnd)[0], 'm_random_sd': _mean_sd(rnd)[1], 'm_random_n': len(rnd)}
+    fh = [r[kind]['floor_hit'] for r in rs if r[kind].get('floor_hit') is not None]
+    if fh:
+        out['floor_hit'], out['floor_hit_n'] = sum(fh) / len(fh), len(fh)
     out['gain_link'] = gain_link(rs, kind)
     out['by_role'] = {}
     for role in ('opener', 'caller', '3bet+'):
@@ -158,6 +190,17 @@ def summarize(records, kind):
             out['by_role'][role] = {'n': len(sub), 'miss': sum(r[kind]['miss'] for r in sub) / len(sub),
                                     'm_mean': _mean_sd([r[kind]['m'] for r in sub])[0]}
     return out
+
+
+def gate_summary(records):
+    """Freq world: records on the "called one open" line, and gate-in counts (all records / on the line)."""
+    gated = [r for r in records if r.get('gate_in') is not None]
+    if not gated and not any('line' in r for r in records):
+        return None
+    line = [r for r in records if r.get('line')]
+    return {'records': len(records), 'line': len(line), 'gate_records': len(gated),
+            'gate_in': sum(r['gate_in'] for r in gated),
+            'gate_in_on_line': sum(r.get('gate_in') or 0 for r in line)}
 
 
 def gain_link(records, kind):

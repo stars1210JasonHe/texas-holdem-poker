@@ -42,6 +42,8 @@ Settings (environment):
   POKER_PFSOLVE_TARGET       accuracy target in % of the pot (default 0.5, the pre-registered value)
   POKER_PFSOLVE_MAX_ITERS    iteration cap per solve (default 2000)
   POKER_EXPERT_6MAX          1 = also solve 6-max rivers with two live players (and read the 6-max charts); default 0
+  POKER_EXPERT_RIVER_RANGES  chart (default) | narrow | freq (6-max: the opponent's range on the "called one open"
+                             line from its observed preflop frequencies, poker_engine/freq_ranges.py)
 """
 import atexit
 import json
@@ -614,7 +616,14 @@ def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
 
     sixmax: also solve rivers of hands dealt to six players with exactly two live players (6-max chart ranges,
     docs/bots_expert/EXPECTED_MULTIWAY.md); counts river_6max_hu (such decisions that reached the checks above) and
-    river_multiway (6-max rivers with three or more live players: never solved, the solver is two-player only)."""
+    river_multiway (6-max rivers with three or more live players: never solved, the solver is two-player only).
+
+    ranges 'freq' / 'oracle' (6-max only; docs/bots_expert/EXPECTED_FREQ_RANGE.md, poker_engine/freq_ranges.py): when
+    the opponent's preflop line is a call of the hero's open (every other player folded), the opponent's chart range
+    is replaced by the range from its observed preflop frequencies if the gate lets it in (freq), or by INTERMEDIATE's
+    call probabilities at the node it faced (oracle); every other line keeps the chart; no flop/turn narrowing.
+    Counted at solved decisions: river_range_line (that line), river_range_gate_in (freq: the opponent passed the
+    gate, any line), river_range_replaced (the chart range was replaced)."""
     stats = bot.expert_stats
     dealt = list(game_state.get('hand_players') or [])
     six = sixmax and len(dealt) == 6
@@ -662,11 +671,17 @@ def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
     else:
         oop_pos, ip_pos, dead = 'BB', 'SB', 0       # heads-up: the dealer (SB) is in position after the flop
     narrowed = None
+    solve_weights, freq = weights, None
+    if six and ranges in ('freq', 'oracle'):
+        freq = _freq_or_oracle(bot, ranges, game_state, log, dealt, players, pos, bb)
+        if freq['weights'] is not None:
+            solve_weights = dict(weights)
+            solve_weights[freq['position']] = freq['weights']
     if ranges in ('narrow', 'scrambled'):
         r_oop, r_ip, narrowed = _narrowed(bot, game_state, players, weights, board, hero_cards, bb,
                                           ranges == 'scrambled', pos=pos, oop_pos=oop_pos, ip_pos=ip_pos, dead=dead)
     else:
-        r_oop, r_ip = range_string(weights[oop_pos], board), range_string(weights[ip_pos], board)
+        r_oop, r_ip = range_string(solve_weights[oop_pos], board), range_string(solve_weights[ip_pos], board)
     spot = {'board': ''.join(board), 'range_oop': r_oop, 'range_ip': r_ip, 'tree': tree.config()}
     cfg = settings()
     solve = {'max_iterations': cfg['max_iterations'], 'target_exploit_pct': cfg['target'], 'check_every': 10,
@@ -707,13 +722,45 @@ def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
         return None
     k = _sample(strategy, rng)
     stats['river_solver'] += 1
+    if freq is not None:
+        stats['river_range_line'] += freq['line']
+        stats['river_range_gate_in'] += bool(freq['gate'] and freq['gate']['in'])
+        stats['river_range_replaced'] += freq['weights'] is not None
     if observers:
         opp = next(p for p in players if p is not bot)
         opp_pos = oop_pos if opp is oop else ip_pos
-        _notify({'bot': bot, 'game_state': game_state, 'opponent': opp, 'opponent_position': opp_pos,
-                 'chart': list(weights[opp_pos]), 'narrowed': dict(narrowed[opp_pos]) if narrowed else None,
-                 'board': list(board), 'hero_cards': list(hero_cards)})
+        payload = {'bot': bot, 'game_state': game_state, 'opponent': opp, 'opponent_position': opp_pos,
+                   'chart': list(weights[opp_pos]), 'narrowed': dict(narrowed[opp_pos]) if narrowed else None,
+                   'board': list(board), 'hero_cards': list(hero_cards)}
+        if freq is not None:
+            payload.update({'ranges': ranges, 'line_called_open': freq['line'], 'gate': freq['gate'],
+                            'opp_range': list(freq['weights']) if freq['weights'] is not None else None,
+                            'freq_built': freq['built'], 'floor': freq['floor']})
+        _notify(payload)
     return to_engine(bot, game_state, tree, st, *legal[k])
+
+
+def _freq_or_oracle(bot, ranges: str, game_state: Dict, log, dealt, players, pos: Dict[str, str], bb: int) -> Dict:
+    """The opponent's replacement range for ranges 'freq' / 'oracle' (docs/bots_expert/EXPECTED_FREQ_RANGE.md):
+    {'position': the opponent's seat name, 'line': 1 if its preflop line is a call of the hero's open, 'gate': the
+    freq gate of its counts (None for oracle), 'weights': 169 class weights or None (keep the chart), 'built': the
+    frequency range whether or not the gate let it in (None off the line or without counts), 'floor'}."""
+    from . import freq_ranges
+    opp = next(p for p in players if p is not bot)
+    sb = game_state.get('small_blind') or bb // 2
+    ctx = freq_ranges.called_one_open(log, dealt, bot.id, opp.id, bb, sb)
+    out = {'position': pos[opp.id], 'line': int(ctx is not None), 'gate': None, 'weights': None, 'built': None,
+           'floor': freq_ranges.floor()}
+    if ranges == 'freq':
+        counts = (bot.opponent_patterns.get(opp.id) or {}).get(freq_ranges.COUNT_KEY)
+        out['gate'] = freq_ranges.gate(counts)
+        if ctx is not None and counts and counts['n'] > 0:
+            out['built'] = freq_ranges.freq_weights(counts)
+            if out['gate']['in']:
+                out['weights'] = out['built']
+    elif ctx is not None:
+        out['weights'] = freq_ranges.oracle_weights(ctx)
+    return out
 
 
 # ---------- read-only observers (measurement only; docs/bots_expert/EXPECTED_RANGE_FIT.md) ----------

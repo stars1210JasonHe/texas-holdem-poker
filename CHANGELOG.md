@@ -6,6 +6,15 @@ This file records the changes made in this fork relative to the upstream reposit
 
 ---
 
+## 2026-12-16 — 专家机器人河牌求解：按对手翻前观察频率构建范围（默认关闭） / EXPERT river solve: opponent ranges from observed preflop frequencies (off by default)
+
+按 `docs/bots_expert/EXPECTED_FREQ_RANGE.md` 的预注册实现。默认值不变；不使用新选项时行为不变（golden master 与设置关闭时的对局摘要不变）。 Implements the pre-registration in `docs/bots_expert/EXPECTED_FREQ_RANGE.md`. No default changes; with the new options unused, behaviour is unchanged (golden master and setting-off hand digests unchanged).
+
+### 新增 / Added
+- `poker_engine/freq_ranges.py`：主角统计每个对手在 6 人桌图表“面对一次开池”节点上的翻前行动（弃牌/跟注/加注，以及该节点图表的跟注、加注比例）；z 检验门槛（n >= 8 且 |z| > 2）通过时，对手在“跟注了主角的一次开池”路线上的范围改为按观察频率构建的区间范围（按对一手随机牌的翻前胜率排序，下限 0.02），否则保持图表范围。 `poker_engine/freq_ranges.py`: the hero counts each opponent's preflop actions at 6-max chart nodes facing one open (fold / call / raise, with the chart's call and raise shares at that node); when the z gate passes (n >= 8 and |z| > 2), the opponent's range on the "called the hero's open" line becomes a band built from the observed frequencies (classes ranked by preflop equity against one random hand, floor 0.02); otherwise the chart range is kept.
+- 设置 / setting: `POKER_EXPERT_RIVER_RANGES=freq`（默认仍为 chart / default still chart）；测试台选项 / bench options `expert/ranges=freq`、`expert/ranges=oracle`（诊断用：对手范围取中级机器人自身的翻前跟注规则，仅限中级机器人对手场 / a diagnostic: the opponent's range from INTERMEDIATE's own preflop call rule, intermediate field only），`--sample-check`；`--range-fit` 记录 freq / oracle 范围的吻合度与触底率 / also records the fit and floor hit of the freq and oracle ranges.
+- 牌桌在通知机器人对手行动时附带本手行动记录、参与者与大盲（只读）。 The table's opponent-action report to bots also carries this hand's log, the players dealt in and the big blind (read only).
+
 ## 2026-12-16 — 诊断：河牌求解假设的对手范围与对手实际手牌的吻合度 / Diagnosis: how well the river solve's assumed opponent range fits the opponent's actual hand
 
 按 `docs/bots_expert/EXPECTED_RANGE_FIT.md` 的预注册测量，结果见 `docs/bots_expert/RESULTS_RANGE_FIT.md`。只读测量，不改变任何打法与默认值（golden master 与设置关闭时的对局摘要不变）。 Measures the pre-registration in `docs/bots_expert/EXPECTED_RANGE_FIT.md`; results in `docs/bots_expert/RESULTS_RANGE_FIT.md`. Read-only: no play and no default changes (golden master and setting-off hand digests unchanged).
