@@ -1,6 +1,6 @@
 # Opponent ranges from observed preflop frequencies, with an oracle-range ceiling: pre-registration
 
-Written 2026-12-16 ~10:00 UTC, before any code or run for it. The commit and its push time are the record.
+Written 2026-12-16 ~09:45 UTC, before any code or run for it. The commit and its push time are the record.
 Follows `RESULTS_RANGE_FIT.md` (a63d188). Against the INTERMEDIATE field the chart range misses the opponent's
 actual hand in 24-26% of solved decisions and ranks the rest low (mean tail mass 0.75, chart). 96% of those
 decisions are pots where the intermediate player called the hero's open. Narrowing with ADVANCED's flop/turn rule
