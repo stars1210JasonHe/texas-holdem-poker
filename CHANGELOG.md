@@ -6,6 +6,20 @@ This file records the changes made in this fork relative to the upstream reposit
 
 ---
 
+## 2026-12-16 — 专家机器人：6 人桌河牌只剩两人时的河牌求解（默认关闭） / EXPERT: river solve in 6-max hands that are heads-up on the river (off by default)
+
+按 `docs/bots_expert/EXPECTED_MULTIWAY.md` 的预注册实现并验收，结果见 `docs/bots_expert/RESULTS_MULTIWAY.md`。 Implements and tests the pre-registration in `docs/bots_expert/EXPECTED_MULTIWAY.md`; results in `docs/bots_expert/RESULTS_MULTIWAY.md`.
+
+### 新增 / Added
+- 6 人桌翻前图表（25/50/100 bb）放在 `poker_engine/data/6max/`，仅在 `POKER_EXPERT_6MAX=1` 时读取（默认 0）；测试台选项 `expert/sixmax=1`。 6-max preflop charts (25/50/100 bb) in `poker_engine/data/6max/`, read only with `POKER_EXPERT_6MAX=1` (default 0); bench option `expert/sixmax=1`.
+- 设置开启且河牌求解开启时，6 人桌发牌、河牌恰好两名玩家在局的手牌也做河牌求解：范围取自双方座位与实际翻前路线的 6 人桌图表，底池含弃牌玩家的死钱。求解器只支持两人：河牌三人及以上在局时从不求解（计入 `river_multiway`，由高级机器人决策）。 With the setting and the river solve on, hands dealt to six players with exactly two live players on the river are also solved: ranges from the 6-max chart for each player's seat and preflop line, pot including the folded players' dead money. The solver is two-player only: a river with three or more live players is never solved (counted as `river_multiway`, played by ADVANCED).
+- 收窄（`POKER_EXPERT_RIVER_RANGES=narrow`，默认 chart）支持 6 人桌座位与死钱。测试台新增 `--seats 6` 配对重放模式（含配对检查 `pairing_mismatches`）。 Narrowing (`POKER_EXPERT_RIVER_RANGES=narrow`, default chart) handles 6-max seats and dead money. The bench gains a `--seats 6` paired-replay mode with a pairing check (`pairing_mismatches`).
+- 设置关闭时行为不变（golden master 不变；带专家机器人的定种子对局与预注册提交逐手相同）。 With the setting off, behaviour is unchanged (golden master unchanged; seeded EXPERT hands identical to the pre-registration commit).
+
+### 验收 / Acceptance
+- 两种处理都通过门槛 1（专家对手场），都未通过门槛 2（中级机器人场）：图表范围 M-50i -9.5 [-13.2, -5.9]、M-100i -10.1 [-16.7, -3.4]；收窄范围 N-50i -2.6 [-7.2, +2.0]、N-100i +4.0 [-4.5, +12.5]。按预注册两者都不推荐，默认值不变。 Both treatments pass bar 1 (field of EXPERT bots) and fail bar 2 (field of INTERMEDIATE bots): chart ranges M-50i -9.5 [-13.2, -5.9], M-100i -10.1 [-16.7, -3.4]; narrowed ranges N-50i -2.6 [-7.2, +2.0], N-100i +4.0 [-4.5, +12.5]. As pre-registered, neither is recommended; no default changes.
+- 对照有效：C-board -23.4 [-28.2, -18.7]（低于 0），四次运行的配对不一致数均为 0。 Controls held: C-board -23.4 [-28.2, -18.7] (below 0); 0 pairing mismatches in all four runs.
+
 ## 2026-12-15 — 专家机器人河牌求解：按翻牌/转牌行动收窄范围（默认关闭） / EXPERT river solve: ranges narrowed by the flop and turn actions (off by default)
 
 按 `docs/bots_expert/EXPECTED_RANGE.md` 的预注册实现并验收，结果见 `docs/bots_expert/RESULTS_RANGE.md`。 Implements and tests the pre-registration in `docs/bots_expert/EXPECTED_RANGE.md`; results in `docs/bots_expert/RESULTS_RANGE.md`.
