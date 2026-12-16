@@ -49,6 +49,11 @@ With a ranges=freq treatment the hero of every world counts the field's preflop 
 (the counts are part of the opponent-model memory, so they follow the warm-up and snapshot rule).
 --sample-check (6 seats, docs/bots_expert/EXPECTED_FREQ_RANGE.md): plays only the warm-up of chunk 0 of each run
 (the same hands as the scored run's chunk 0) and reports those counts per opponent (n, calls, raises).
+--loss-source (6 seats, docs/bots_expert/EXPECTED_LOSS_SOURCE.md): read-only; one record per hero hand and world (net,
+position, preflop line, how the hand ended, source of the hero's last decision, the hero's river actions), and the
+split of the absolute and the paired results over those labels (tests/loss_source.py).
+--reference SPEC (6 seats): one more world whose hero is SPEC, played on every hand (not pairing-checked: it may
+differ before the river), reported as control minus reference per deal.
 
 Reported, not used for any pass/fail (new, untested estimator): `allin_adjusted`, the same bb/100 with an all-in
 EV adjustment (a control variate). When both players are all in before the river (no more betting possible), the
@@ -280,8 +285,9 @@ def _probe_rivers(hero, seen):
     hero.decide_action = decide_action
 
 
-def _play6(variant, seating, hand_seed, stack):
-    """One 6-handed hand from a fixed global random seed; returns (net chips by id, finished, action log)."""
+def _play6(variant, seating, hand_seed, stack, info=None):
+    """One 6-handed hand from a fixed global random seed; returns (net chips by id, finished, action log). info: a
+    dict that receives the hand's player order and button (read only)."""
     from poker_engine.table import Table, GameStage
     t = Table('bench', 'bench', BB // 2, BB, SEATS6, stack, variant=variant)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -295,6 +301,9 @@ def _play6(variant, seating, hand_seed, stack):
             guard += 1
             t.process_bot_actions()
         finished = t.game_stage == GameStage.FINISHED
+    if info is not None:
+        info['dealt'] = [p.id for p in t.hand_players]
+        info['dealer'] = t.dealer_id
     return {b.id: b.chips - stack for b in seating}, finished, [dict(e) for e in t.hand_actions]
 
 
@@ -305,8 +314,16 @@ def _reset_counters(bot):
     bot.river_range_times.clear()
 
 
+def _loss_record(deal, seat, world, net, log, info, recorder):
+    import loss_source as ls
+    dealt = info['dealt']
+    rec = ls.classify(log, 'h', len(dealt), dealt.index(info['dealer']), dealt.index('h'), BB, recorder.decisions,
+                      net)
+    return ls.dumps(deal, seat, world, rec)
+
+
 def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, stack_bb=100, warmup=100,
-               verify_every=10, replay_all=False, range_fit=False):
+               verify_every=10, replay_all=False, range_fit=False, loss_source=False, reference=None):
     """One chunk of a 6-seat run. A deal = one seed played with the hero in seat s and in seat s+3 (s = deal index
     mod 3), once per world (control, then each treatment), each hand from the same global random seed and the same
     opponent-model memory (a snapshot taken after `warmup` unscored control-world hands, restored before every
@@ -315,7 +332,10 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
     played without such a decision must equal the control hand exactly (net chips and action log), else it is a
     pairing mismatch. Per deal and treatment: x = sum over the 2 hands of (treatment hero net - control hero net)
     in bb. range_fit: record, per treatment world and hand, the fit of the hero's first solved decision's opponent
-    ranges to the opponent's actual hand (tests/range_fit.py; read-only, docs/bots_expert/EXPECTED_RANGE_FIT.md)."""
+    ranges to the opponent's actual hand (tests/range_fit.py; read-only, docs/bots_expert/EXPECTED_RANGE_FIT.md).
+    loss_source: one record per hero hand and world (tests/loss_source.py; read-only, EXPECTED_LOSS_SOURCE.md); the
+    deal id is chunk x deals + deal index. reference: a side spec for one more world, the last one, played on every
+    hand and never pairing-checked; per deal x_reference = sum over the 2 hands of (control net - reference net)."""
     time.sleep = lambda s: None
     from poker_engine.variant import Variant
     from poker_engine import bot_thresholds
@@ -328,6 +348,10 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
     chunk_seed = chunk_seed6(variant_name, field, control, seed, chunk)
     rng = random.Random(chunk_seed)
     worlds = [_world(control, field, stack)] + [_world(tr, field, stack) for tr in treatments]
+    ref_k = None
+    if reference is not None:
+        worlds.append(_world(reference, field, stack))
+        ref_k = len(worlds) - 1
     if counts_needed(treatments):
         for hero, _ in worlds:
             hero.expert_preflop_counts = True
@@ -351,8 +375,14 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
     for hero, fld in worlds:
         for b in [hero] + fld:
             _reset_counters(b)
+    recorders, records, info = None, None, None
+    if loss_source:
+        import loss_source as ls
+        recorders = [ls.Recorder(hero) for hero, _ in worlds]
+        records, info = [], {}
     n_worlds = len(worlds)
     x = [[] for _ in treatments]
+    x_ref = [] if ref_k is not None else None
     unfinished, chip_errors = [0] * n_worlds, [0] * n_worlds
     played, checked, mismatches = [0] * n_worlds, [0] * n_worlds, [0] * n_worlds
     exposure = {'hero_hands': 0, 'hero_river_decisions': 0, 'hero_river_two_live': 0, 'hero_river_three_plus': 0,
@@ -361,11 +391,16 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
         hand_seed = rng.randrange(1 << 30)
         verify = replay_all or (verify_every > 0 and i % verify_every == 0)
         sums = [0.0] * len(treatments)
+        ref_sum = 0.0
         for seat in (i % 3, i % 3 + 3):
             _restore([c_hero] + c_field, memory)
             for k in seen:
                 seen[k] = 0
-            cnet, cfin, clog = _play6(variant, _seating(c_hero, c_field, seat), hand_seed, stack)
+            if recorders:
+                recorders[0].begin()
+            cnet, cfin, clog = _play6(variant, _seating(c_hero, c_field, seat), hand_seed, stack, info)
+            if recorders:
+                records.append(_loss_record(chunk * deals + i, seat, 0, cnet['h'], clog, info, recorders[0]))
             played[0] += 1
             unfinished[0] += not cfin
             chip_errors[0] += sum(cnet.values()) != 0
@@ -375,32 +410,41 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
             exposure['hero_river_three_plus'] += seen['multiway']
             eligible = seen['hu'] > 0
             exposure['hands_with_two_live_river_decision'] += eligible
-            if not (eligible or verify):
-                continue                      # every treatment world plays this hand exactly as the control: 0
             for k in range(1, n_worlds):
+                if not (eligible or verify or k == ref_k):
+                    continue                  # every treatment world plays this hand exactly as the control: 0
                 hero, fld = worlds[k]
                 _restore([hero] + fld, memory)
                 if observer is not None:
                     observer.begin(k, i, seat)
-                net, fin, log = _play6(variant, _seating(hero, fld, seat), hand_seed, stack)
+                if recorders:
+                    recorders[k].begin()
+                net, fin, log = _play6(variant, _seating(hero, fld, seat), hand_seed, stack, info)
+                if recorders:
+                    records.append(_loss_record(chunk * deals + i, seat, k, net['h'], log, info, recorders[k]))
                 if observer is not None:
                     observer.end((net['h'] - cnet['h']) / BB)
                 played[k] += 1
                 unfinished[k] += not fin
                 chip_errors[k] += sum(net.values()) != 0
+                if k == ref_k:
+                    ref_sum += (cnet['h'] - net['h']) / BB
+                    continue
                 if not eligible:
                     checked[k] += 1
                     mismatches[k] += (net != cnet or log != clog)
                 sums[k - 1] += (net['h'] - cnet['h']) / BB
         for k in range(len(treatments)):
             x[k].append(sums[k])
+        if x_ref is not None:
+            x_ref.append(ref_sum)
     fit_records = None
     if observer is not None:
         river_solver_module().observers.remove(observer)
         fit_records = [dict(r, chunk=chunk) for r in observer.records]
     return {'key': (variant_name, tuple(treatments), control, field), 'x': x, 'unfinished': unfinished,
             'range_fit': fit_records, 'observer_errors': river_solver_module().observer_errors - errors0,
-            'warmup_counts': counts,
+            'warmup_counts': counts, 'x_reference': x_ref, 'reference': reference, 'loss_records': records,
             'chip_errors': chip_errors, 'played': played, 'checked': checked, 'mismatches': mismatches,
             'exposure': exposure,
             'expert_stats': [dict(h.expert_stats) for h, _ in worlds],
@@ -591,6 +635,12 @@ def main():
                          'docs/bots_expert/EXPECTED_RANGE_FIT.md)')
     ap.add_argument('--replay-all', action='store_true',
                     help='6 seats: play every hand in every world (any treatment allowed)')
+    ap.add_argument('--loss-source', action='store_true',
+                    help='6 seats: per-hand labels and the split of the results over them (read-only; '
+                         'docs/bots_expert/EXPECTED_LOSS_SOURCE.md)')
+    ap.add_argument('--reference', default=None,
+                    help='6 seats: side spec of one more hero world played on every hand; reported as control '
+                         'minus reference')
     ap.add_argument('--sample-check', action='store_true',
                     help='6 seats: only the warm-up of chunk 0 per run, report the preflop counts per opponent '
                          '(docs/bots_expert/EXPECTED_FREQ_RANGE.md)')
@@ -639,7 +689,7 @@ def main6(a):
             tr, control = item.split(':')
             runs.append((v, tuple(tr.split('+')), control))
     for _, trs, control in runs:                     # reject a bad spec before any work
-        for spec in trs + (control, a.field):
+        for spec in trs + (control, a.field) + ((a.reference,) if a.reference else ()):
             make_bot('x', 'X', spec, STACK)
         if not a.replay_all:
             for tr in trs:
@@ -649,15 +699,22 @@ def main6(a):
         return sample_check(a, runs)
     per = a.deals // a.chunks
     jobs = [(v, trs, control, a.field, per, a.seed, c, a.stack_bb, a.warmup, a.verify_every, a.replay_all,
-             a.range_fit)
+             a.range_fit, a.loss_source, a.reference)
             for (v, trs, control) in runs for c in range(a.chunks)]
     with ProcessPoolExecutor(a.workers) as pool:
         chunks = list(pool.map(_job6, jobs))
-    results, diffs = [], []
+    results, diffs, losses = [], [], []
     for (v, trs, control) in runs:
-        rs, ds = summarize6(v, trs, control, a.field, [c for c in chunks if c['key'] == (v, trs, control, a.field)])
+        run_chunks = [c for c in chunks if c['key'] == (v, trs, control, a.field)]
+        rs, ds = summarize6(v, trs, control, a.field, run_chunks)
         results += rs
         diffs += ds
+        if a.reference:
+            losses.append(reference_summary(v, control, a.reference, a.field, run_chunks))
+            print_reference(losses[-1])
+        if a.loss_source:
+            losses.append(loss_summary(v, trs, control, a.reference, a.field, run_chunks))
+            print_loss(losses[-1])
         ex = rs[0]['exposure']
         print(f'{v:10} 6 seats, field {a.field}, control {control}: hero hands {ex["hero_hands"]}, hero river '
               f'decisions {ex["hero_river_decisions"]} (two live {ex["hero_river_two_live"]}, three or more '
@@ -702,8 +759,62 @@ def main6(a):
                       f'random m {f["m_random_mean"]:.3f}; {gl}; by role {f["by_role"]}', flush=True)
         if rs[0]['hands_per_second']:
             print(f'{"":10} {rs[0]["hands_per_second"]:.1f} hands/s per worker (all worlds)', flush=True)
+    out = {'args': vars(a), 'results': results, 'differences': diffs}
+    if losses:
+        out['loss_source'] = losses
     with open(a.out, 'w', encoding='utf-8', newline='\n') as f:
-        json.dump({'args': vars(a), 'results': results, 'differences': diffs}, f, indent=1)
+        json.dump(out, f, indent=1)
+
+
+def reference_summary(v, control, reference, field, chunks):
+    """--reference: control minus reference per deal (the reference world is the last one of each chunk)."""
+    xs = [x for c in chunks for x in c['x_reference']]
+    per100, se100, sd = _mean_ci(xs)
+    ref_k = len(chunks[0]['played']) - 1
+    return {'kind': 'reference', 'variant': v, 'a': control, 'minus': reference, 'field': field, 'deals': len(xs),
+            'bb_per_100': per100, 'se': se100, 'ci95': [per100 - 1.96 * se100, per100 + 1.96 * se100],
+            'sd_per_deal_bb': sd, 'hands_played': sum(c['played'][ref_k] for c in chunks),
+            'unfinished_hands': sum(c['unfinished'][ref_k] for c in chunks),
+            'chip_errors': sum(c['chip_errors'][ref_k] for c in chunks), 'per_deal': xs}
+
+
+def print_reference(r):
+    print(f'{r["variant"]:10} reference: {r["a"]} minus {r["minus"]} {r["bb_per_100"]:+.1f} bb/100  95% CI '
+          f'[{r["ci95"][0]:+.1f}, {r["ci95"][1]:+.1f}]  ({r["deals"]} deals, sd/deal {r["sd_per_deal_bb"]:.2f} bb, '
+          f'{r["hands_played"]} hands, unfinished {r["unfinished_hands"]}, chip errors {r["chip_errors"]})',
+          flush=True)
+
+
+def loss_summary(v, trs, control, reference, field, chunks):
+    """The --loss-source split of one run (tests/loss_source.py summarize), with the raw records."""
+    import loss_source as ls
+    raw = [s for c in chunks for s in c['loss_records']]
+    worlds = ([(0, control, 'control')] + [(k + 1, tr, 'treatment') for k, tr in enumerate(trs)]
+              + ([(len(trs) + 1, 'reference:' + reference, 'reference')] if reference else []))
+    x = [[v2 for c in chunks for v2 in c['x'][k]] for k in range(len(trs))]
+    x_ref = [v2 for c in chunks for v2 in c['x_reference']] if reference else None
+    s = ls.summarize([ls.loads(r) for r in raw], worlds, x, BB, x_ref)
+    return dict(s, kind='loss_source', variant=v, field=field, control=control, worlds=worlds, records=raw)
+
+
+def _fmt(st):
+    return f'{st["bb_per_100"]:+7.2f} [{st["ci95"][0]:+7.2f}, {st["ci95"][1]:+7.2f}]'
+
+
+def print_loss(s):
+    print(f'{s["variant"]:10} loss source, field {s["field"]}, {s["deals"]} deals; checks {s["checks"]}', flush=True)
+    for spec, a in s['absolute'].items():
+        print(f'{"":10} absolute {spec}: {_fmt(a["total"])}', flush=True)
+        for dim in ('position', 'line'):
+            print(f'{"":12} {dim}: ' + '; '.join(f'{lab} {_fmt(st)} n {st["hands"]}' for lab, st in a[dim].items()),
+                  flush=True)
+    for spec, r in s['versus_control'].items():
+        print(f'{"":10} {r["kind"]} {spec}: {_fmt(r["total"])}', flush=True)
+        dims = ('position', 'line') + (('divergence_group', 'divergence') if 'divergence' in r else ())
+        for dim in dims:
+            print(f'{"":12} {dim}: ' + '; '.join(f'{lab} {_fmt(st)}' for lab, st in r[dim].items()), flush=True)
+        if 'k3' in r:
+            print(f'{"":12} k3: {r["k3"]}', flush=True)
 
 
 def sample_check(a, runs):
