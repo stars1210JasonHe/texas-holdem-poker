@@ -254,8 +254,10 @@ def summarize(records, worlds, x, bb, x_reference=None):
                 delta = t['net'] - c['net']
                 lab = divergence(c['river'], t['river'])
                 n_div[lab] = n_div.get(lab, 0) + (t is not c)
-                div.setdefault(lab, {d2: 0 for d2 in deals})[d] += delta
-                grp.setdefault(group_of(lab), {d2: 0 for d2 in deals})[d] += delta
+                for table, key2 in ((div, lab), (grp, group_of(lab))):
+                    if key2 not in table:                # (setdefault would build the zero row on every hand)
+                        table[key2] = dict.fromkeys(deals, 0)
+                    table[key2][d] += delta
                 if c['end'] not in RIVER_ENDS and t['end'] not in RIVER_ENDS:
                     k3_non_river[d] += delta
                 if any(src == 'river_solver' for _, src in t['dec']):
