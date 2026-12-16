@@ -6,6 +6,18 @@ This file records the changes made in this fork relative to the upstream reposit
 
 ---
 
+## 2026-12-16 — 诊断：河牌求解假设的对手范围与对手实际手牌的吻合度 / Diagnosis: how well the river solve's assumed opponent range fits the opponent's actual hand
+
+按 `docs/bots_expert/EXPECTED_RANGE_FIT.md` 的预注册测量，结果见 `docs/bots_expert/RESULTS_RANGE_FIT.md`。只读测量，不改变任何打法与默认值（golden master 与设置关闭时的对局摘要不变）。 Measures the pre-registration in `docs/bots_expert/EXPECTED_RANGE_FIT.md`; results in `docs/bots_expert/RESULTS_RANGE_FIT.md`. Read-only: no play and no default changes (golden master and setting-off hand digests unchanged).
+
+### 新增 / Added
+- `river_solver.observers`：求解成功后通知的只读观察者（默认为空；其异常只计数，不影响打法）。 Read-only observers notified after a solved river decision (empty by default; their exceptions are counted and never reach play).
+- `tests/range_fit.py` 与测试台选项 `--range-fit`（6 人桌）：记录对手实际手牌在求解所用范围中的位置（miss、尾部质量 m、信息量）。 `tests/range_fit.py` and the bench option `--range-fit` (6 seats): where the opponent's actual hand sits in the range the solve used (miss, tail mass m, information).
+
+### 结果 / Results
+- 专家对手场中范围校准良好（miss 0，m ≈ 0.50）；中级机器人场中 24-26% 的实际手牌不在范围内，其余位置偏低（图表 m 0.75，收窄 0.79-0.81）。失配几乎全部出现在中级机器人跟注主角开池的底池中。 Against EXPERT opponents the ranges are calibrated (miss 0, m ≈ 0.50); against INTERMEDIATE opponents 24-26% of actual hands are outside the range and the rest sit low in it (chart m 0.75, narrowed 0.79-0.81). Nearly all of the misfit is in pots where the intermediate called the hero's open.
+- 按预注册规则两种范围的结论均为“范围失配解释门槛 2 的失败”，但需注意两点：图表的收益关联只在合并两种筹码深度后成立（50 bb 单独无关联）；收窄范围在专家场（范围吻合）中也出现类似关联。不改默认值，不开始修复，修复设计交由项目负责人决定。 As written, both range types give "range mismatch explains bar 2", with two caveats: the chart gain link holds only with both depths pooled (none at 50 bb alone), and narrow shows a similar link in the expert field, where its ranges fit. No default changes and no fix; the fix design goes to the project owner.
+
 ## 2026-12-16 — 专家机器人：6 人桌河牌只剩两人时的河牌求解（默认关闭） / EXPERT: river solve in 6-max hands that are heads-up on the river (off by default)
 
 按 `docs/bots_expert/EXPECTED_MULTIWAY.md` 的预注册实现并验收，结果见 `docs/bots_expert/RESULTS_MULTIWAY.md`。 Implements and tests the pre-registration in `docs/bots_expert/EXPECTED_MULTIWAY.md`; results in `docs/bots_expert/RESULTS_MULTIWAY.md`.
