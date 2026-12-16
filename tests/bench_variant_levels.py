@@ -39,6 +39,8 @@ live players (unless --replay-all), so a treatment may then differ from the cont
 every --verify-every-th deal is played in all worlds and a hand without such a decision must match the control
 exactly (pairing_mismatches). Chunk seeds depend on the variant, field and control, not on the treatments, so all
 treatments of a run play the same deals and their differences are reported paired.
+--range-fit (6 seats, docs/bots_expert/EXPECTED_RANGE_FIT.md): read-only; per treatment world and hand, how well the
+opponent ranges of the hero's first solved river decision fit the opponent's actual hand (tests/range_fit.py).
 
 Reported, not used for any pass/fail (new, untested estimator): `allin_adjusted`, the same bb/100 with an all-in
 EV adjustment (a control variate). When both players are all in before the river (no more betting possible), the
@@ -277,7 +279,7 @@ def _reset_counters(bot):
 
 
 def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, stack_bb=100, warmup=100,
-               verify_every=10, replay_all=False):
+               verify_every=10, replay_all=False, range_fit=False):
     """One chunk of a 6-seat run. A deal = one seed played with the hero in seat s and in seat s+3 (s = deal index
     mod 3), once per world (control, then each treatment), each hand from the same global random seed and the same
     opponent-model memory (a snapshot taken after `warmup` unscored control-world hands, restored before every
@@ -285,7 +287,8 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
     (river_solver.river_context), or on every `verify_every`-th deal (or always with replay_all); a hand that is
     played without such a decision must equal the control hand exactly (net chips and action log), else it is a
     pairing mismatch. Per deal and treatment: x = sum over the 2 hands of (treatment hero net - control hero net)
-    in bb."""
+    in bb. range_fit: record, per treatment world and hand, the fit of the hero's first solved decision's opponent
+    ranges to the opponent's actual hand (tests/range_fit.py; read-only, docs/bots_expert/EXPECTED_RANGE_FIT.md)."""
     time.sleep = lambda s: None
     from poker_engine.variant import Variant
     from poker_engine import bot_thresholds
@@ -304,6 +307,11 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
     for w in range(warmup):
         _play6(variant, _seating(c_hero, c_field, w % SEATS6), rng.randrange(1 << 30), stack)
     memory = _memory([c_hero] + c_field)
+    observer, errors0 = None, river_solver_module().observer_errors
+    if range_fit:
+        import range_fit as rf
+        observer = rf.Observer('h', chunk_seed)
+        river_solver_module().observers.append(observer)
     for hero, fld in worlds:
         for b in [hero] + fld:
             _reset_counters(b)
@@ -336,7 +344,11 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
             for k in range(1, n_worlds):
                 hero, fld = worlds[k]
                 _restore([hero] + fld, memory)
+                if observer is not None:
+                    observer.begin(k, i, seat)
                 net, fin, log = _play6(variant, _seating(hero, fld, seat), hand_seed, stack)
+                if observer is not None:
+                    observer.end((net['h'] - cnet['h']) / BB)
                 played[k] += 1
                 unfinished[k] += not fin
                 chip_errors[k] += sum(net.values()) != 0
@@ -346,13 +358,23 @@ def run_chunk6(variant_name, treatments, control, field, deals, seed, chunk, sta
                 sums[k - 1] += (net['h'] - cnet['h']) / BB
         for k in range(len(treatments)):
             x[k].append(sums[k])
+    fit_records = None
+    if observer is not None:
+        river_solver_module().observers.remove(observer)
+        fit_records = [dict(r, chunk=chunk) for r in observer.records]
     return {'key': (variant_name, tuple(treatments), control, field), 'x': x, 'unfinished': unfinished,
+            'range_fit': fit_records, 'observer_errors': river_solver_module().observer_errors - errors0,
             'chip_errors': chip_errors, 'played': played, 'checked': checked, 'mismatches': mismatches,
             'exposure': exposure,
             'expert_stats': [dict(h.expert_stats) for h, _ in worlds],
             'river_solve_seconds': [list(h.river_solve_times) for h, _ in worlds],
             'river_range_seconds': [list(h.river_range_times) for h, _ in worlds],
             'profile': bot_thresholds.source(), 'seconds': time.perf_counter() - t0}
+
+
+def river_solver_module():
+    from poker_engine import river_solver
+    return river_solver
 
 
 def _times(ts):
@@ -399,6 +421,12 @@ def summarize6(variant_name, treatments, control, field, chunks):
                                             if t},
                     'cpu_seconds': seconds, 'hands_per_second': hands / seconds if seconds > 0 else None,
                     'per_deal': xs})
+        if chunks[0].get('range_fit') is not None:
+            import range_fit as rf
+            recs = [r for c in chunks for r in c['range_fit'] if r['world'] == w]
+            out[-1]['observer_errors'] = sum(c['observer_errors'] for c in chunks)
+            out[-1]['range_fit'] = {kind: rf.summarize(recs, kind) for kind in ('chart', 'narrow')}
+            out[-1]['range_fit_records'] = [{k: v for k, v in r.items() if k != 'world'} for r in recs]
     diffs = []
     for i in range(len(treatments)):
         for j in range(i + 1, len(treatments)):
@@ -494,6 +522,9 @@ def main():
     ap.add_argument('--warmup', type=int, default=100, help='6 seats: unscored hands per chunk before the snapshot')
     ap.add_argument('--verify-every', type=int, default=10,
                     help='6 seats: every n-th deal is played in all worlds (pairing check); 0 = never')
+    ap.add_argument('--range-fit', action='store_true',
+                    help='6 seats: record how well the solve\'s opponent ranges fit the actual hand (read-only; '
+                         'docs/bots_expert/EXPECTED_RANGE_FIT.md)')
     ap.add_argument('--replay-all', action='store_true',
                     help='6 seats: play every hand in every world (any treatment allowed)')
     a = ap.parse_args()
@@ -547,7 +578,8 @@ def main6(a):
             for tr in trs:
                 check_river_only(tr, control)
     per = a.deals // a.chunks
-    jobs = [(v, trs, control, a.field, per, a.seed, c, a.stack_bb, a.warmup, a.verify_every, a.replay_all)
+    jobs = [(v, trs, control, a.field, per, a.seed, c, a.stack_bb, a.warmup, a.verify_every, a.replay_all,
+             a.range_fit)
             for (v, trs, control) in runs for c in range(a.chunks)]
     with ProcessPoolExecutor(a.workers) as pool:
         chunks = list(pool.map(_job6, jobs))
@@ -577,6 +609,21 @@ def main6(a):
             print(f'{v:10} paired difference {d["a"]} minus {d["minus"]}: {d["bb_per_100"]:+.1f} bb/100  '
                   f'95% CI [{d["ci95"][0]:+.1f}, {d["ci95"][1]:+.1f}]  (sd/deal {d["sd_per_deal_bb"]:.2f} bb)',
                   flush=True)
+        for r in rs:
+            if 'range_fit' not in r:
+                continue
+            print(f'{"":10} range fit, world {r["a"]} (observer errors {r["observer_errors"]}):', flush=True)
+            for kind, f in r['range_fit'].items():
+                if not f['n']:
+                    continue
+                g = f['gain_link']
+                gl = (f'gain link tail-head {g["diff"]:+.2f} bb [{g["ci95"][0]:+.2f}, {g["ci95"][1]:+.2f}] '
+                      f'(tail n {g["tail_n"]} {g["tail_mean"]:+.2f}, head n {g["head_n"]} {g["head_mean"]:+.2f})'
+                      if g else 'gain link n/a')
+                print(f'{"":12} {kind:6} n {f["n"]} miss {f["miss"]:.3f} [{f["miss_ci95"][0]:.3f}, '
+                      f'{f["miss_ci95"][1]:.3f}] mean m {f["m_mean"]:.3f} [{f["m_ci95"][0]:.3f}, {f["m_ci95"][1]:.3f}] '
+                      f'(sd {f["m_sd"]:.3f}) top-half {f["top_half_cover"]:.3f} IG {f["ig_mean"] or 0:.2f} bits '
+                      f'random m {f["m_random_mean"]:.3f}; {gl}; by role {f["by_role"]}', flush=True)
         if rs[0]['hands_per_second']:
             print(f'{"":10} {rs[0]["hands_per_second"]:.1f} hands/s per worker (all worlds)', flush=True)
     with open(a.out, 'w', encoding='utf-8', newline='\n') as f:

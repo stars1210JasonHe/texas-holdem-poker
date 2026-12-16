@@ -661,9 +661,10 @@ def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
         dead = pot - sum(p.total_bet - p.current_bet for p in players)
     else:
         oop_pos, ip_pos, dead = 'BB', 'SB', 0       # heads-up: the dealer (SB) is in position after the flop
+    narrowed = None
     if ranges in ('narrow', 'scrambled'):
-        r_oop, r_ip = _narrowed(bot, game_state, players, weights, board, hero_cards, bb, ranges == 'scrambled',
-                                pos=pos, oop_pos=oop_pos, ip_pos=ip_pos, dead=dead)
+        r_oop, r_ip, narrowed = _narrowed(bot, game_state, players, weights, board, hero_cards, bb,
+                                          ranges == 'scrambled', pos=pos, oop_pos=oop_pos, ip_pos=ip_pos, dead=dead)
     else:
         r_oop, r_ip = range_string(weights[oop_pos], board), range_string(weights[ip_pos], board)
     spot = {'board': ''.join(board), 'range_oop': r_oop, 'range_ip': r_ip, 'tree': tree.config()}
@@ -706,13 +707,39 @@ def decide(bot, game_state: Dict, scrambled: bool = False, client=None,
         return None
     k = _sample(strategy, rng)
     stats['river_solver'] += 1
+    if observers:
+        opp = next(p for p in players if p is not bot)
+        opp_pos = oop_pos if opp is oop else ip_pos
+        _notify({'bot': bot, 'game_state': game_state, 'opponent': opp, 'opponent_position': opp_pos,
+                 'chart': list(weights[opp_pos]), 'narrowed': dict(narrowed[opp_pos]) if narrowed else None,
+                 'board': list(board), 'hero_cards': list(hero_cards)})
     return to_engine(bot, game_state, tree, st, *legal[k])
+
+
+# ---------- read-only observers (measurement only; docs/bots_expert/EXPECTED_RANGE_FIT.md) ----------
+
+observers: List = []          # callables f(payload), called after each solved decision; empty = nothing happens
+observer_errors = 0           # exceptions raised by observers (swallowed so that they can never change play)
+
+
+def _notify(payload: Dict) -> None:
+    """Pass a solved decision's input ranges to the registered observers. payload: bot, game_state, opponent (the
+    Player), opponent_position, chart (the opponent's 169 chart class weights the solve used), narrowed (the
+    opponent's narrowed per-combo weights, river_ranges combo keys, or None), board (as fed to the solver),
+    hero_cards. An observer must not touch the global random or the game; its exceptions are counted in
+    observer_errors and never reach the caller."""
+    global observer_errors
+    for f in list(observers):
+        try:
+            f(payload)
+        except Exception:
+            observer_errors += 1
 
 
 def _narrowed(bot, game_state: Dict, players, weights, board: List[str], hero_cards: List[str], bb: int,
               scramble_streets: bool, pos: Optional[Dict[str, str]] = None, oop_pos: str = 'BB',
-              ip_pos: str = 'SB', dead: int = 0) -> Tuple[str, str]:
-    """(range_oop, range_ip) narrowed by the flop and turn actions (river_ranges.narrow). board: the board fed to
+              ip_pos: str = 'SB', dead: int = 0) -> Tuple[str, str, Dict]:
+    """(range_oop, range_ip, {position: per-combo weights}) narrowed by the flop and turn actions (river_ranges.narrow). board: the board fed to
     the solver (its cards are removed from both ranges); the equities use the real flop and turn, or a wrong one
     for the C-range control. pos / dead: 6-max seat names by player id and the folded players' chips in the pot
     (None / 0 heads-up: positions 'SB' = the dealer and 'BB')."""
@@ -739,7 +766,7 @@ def _narrowed(bot, game_state: Dict, players, weights, board: List[str], hero_ca
     if info['empty']:
         stats['river_narrow_empty'] += 1
     bot.river_range_times.append(time.perf_counter() - t0)
-    return river_ranges.range_string(w[oop_pos]), river_ranges.range_string(w[ip_pos])
+    return river_ranges.range_string(w[oop_pos]), river_ranges.range_string(w[ip_pos]), w
 
 
 def _sample(probs: Sequence[float], rng=random) -> int:
