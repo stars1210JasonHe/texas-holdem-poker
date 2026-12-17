@@ -62,6 +62,21 @@ guess 0 with an interval of about +-8. So:
 Expected bar outcome: all three pass. The most likely way to be wrong: the 6-max charts cost something against
 one of the fields, which would show in the `line` and `position` split as preflop-line losses.
 
+## Addendum, before any data (2026-12-17 08:05 UTC)
+The first start (08:00:11 UTC, at ee81c0b) produced no data: the bench refused the pair at start-up ("differs from
+'expert/sixmax=0/river=0' in more than the river options ... use --replay-all"), because A also changes the preflop
+charts. Changes, all made before any hand was played:
+1. Every run adds `--replay-all` (every hand is played in every world, not only hands with a river decision).
+2. **K4 changes.** With `--replay-all`, A's hands without a river decision are compared with D0's and counted as
+   pairing mismatches, but A legitimately differs preflop, so A's count is not a pairing check. The pairing check
+   moves to a third world, D0b = `expert/sixmax=0/river=0/riverbet=solver`: the same bot as D0 (the first-bet rule
+   does nothing with the river solve off), as a different arm string. Required: D0b minus D0 is exactly 0 on every
+   deal, and D0b's pairing mismatches are 0. If not, the pairing is broken: run invalid. A's mismatch count is
+   reported, not judged.
+3. Pairs: `--pairs "A+D0b:D0"`. The stop rule becomes 3 h from the start of H1 (every hand is now played three
+   times: the estimate is about 1 h 45 min, not measured).
+Bars, the guess and the other controls are unchanged.
+
 ## What this does not show
 - 25 bb, heads-up and SNG modes, human opponents.
 - Speed in the game itself: the bench measures the solve's wall time (B3: median 0.077 s, p95 0.49 s per solve).
