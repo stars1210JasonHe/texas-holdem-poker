@@ -2,8 +2,9 @@
 
 Pre-registration: `EXPECTED_RIVER_FIRST_BET.md` (06dd9d4). Code: 1a6799c (the switch, off by default) and f0ab76e
 (a speed fix to the summary, output unchanged; see deviations). Raw outputs: `rfb_b1.json/.txt` (B1, expert field
-50 bb) and `rfb_b2.json/.txt` (B2, intermediate field 50 bb). **B3 (intermediate field 100 bb) did not run**: the
-stop rule (3 h) stopped the series after B2. **No default changes.**
+50 bb), `rfb_b2.json/.txt` (B2, intermediate field 50 bb) and `rfb_b3.json/.txt` (B3, intermediate field 100 bb).
+B3 did not run in the first series (the 3 h stop rule stopped it after B2) and was run later on its own at 62ae489
+(see deviation 5). **No default changes.**
 
 ## Arms (same deals, seed 17, 20,000 deals each, paired on the control C0)
 - C0 = `expert/sixmax=1/river=0` (ADVANCED's river), the control.
@@ -17,7 +18,7 @@ stop rule (3 h) stopped the series after B2. **No default changes.**
 |---|---|---|---|---|---|
 | B1 | expert, 50 bb | **+10.98 [+8.87, +13.10]** | +8.64 [+6.37, +10.92] | +2.34 [-0.49, +5.17] | -30.24 [-35.02, -25.46] |
 | B2 | intermediate, 50 bb | **+13.04 [+10.16, +15.92]** | **+19.58 [+16.83, +22.33]** | -6.54 [-10.34, -2.74] | -49.31 [-55.05, -43.57] |
-| B3 | intermediate, 100 bb | running (expected below) | running | running | (not planned) |
+| B3 | intermediate, 100 bb | **+15.75 [+9.93, +21.56]** | **+19.02 [+14.35, +23.69]** | -3.27 [-10.03, +3.48] | (not planned) |
 | B3 expected | written 2026-12-16 ~19:30 UTC, before the run | +18 (CI about +-5) | +20 (CI about +-4) | -2 (CI about +-6) | |
 
 **B3 expected, the basis** (written before the run, at 93a5355): the 100 bb loss-source run (L2, seed 16) had T1
@@ -35,18 +36,19 @@ Absolute results (each world's own hero result, unpaired CI):
 |---|---|---|---|---|
 | B1 expert field 50 bb | -2.08 [-13.01, +8.84] | +8.90 [-1.86, +19.66] | +0.26 [-10.45, +10.96] | -32.32 [-43.03, -21.61] |
 | B2 intermediate field 50 bb | +90.14 [+75.81, +104.47] | +103.18 [+88.98, +117.38] | +83.60 [+69.68, +97.52] | +40.83 [+26.93, +54.74] |
+| B3 intermediate field 100 bb | +115.33 [+93.60, +137.06] | +131.08 [+109.32, +152.84] | +112.06 [+90.51, +133.60] | (not run) |
 
 ## Bars
 | bar | requirement | result |
 |---|---|---|
-| 1, A minus T1 > 0 against field I | lower CI > 0 at 50 bb AND 100 bb | **50 bb: pass** (+16.83); 100 bb: not measured |
-| 2, A minus C0 > 0 against field I | lower CI > 0 at 50 bb AND 100 bb | **50 bb: pass** (+10.16); 100 bb: not measured |
+| 1, A minus T1 > 0 against field I | lower CI > 0 at 50 bb AND 100 bb | **pass** (50 bb lower CI +16.83; 100 bb +14.35) |
+| 2, A minus C0 > 0 against field I | lower CI > 0 at 50 bb AND 100 bb | **pass** (50 bb lower CI +10.16; 100 bb +9.93) |
 | 3, must not break against field E (50 bb) | A minus C0 lower CI > -3.0 | **pass** (lower CI +8.87; A gains there too) |
 
-**Verdict: incomplete.** Every bar that was measured passes, by wide margins, but bars 1 and 2 need 100 bb as well and
-B3 did not run. None of the pre-registered outcome sentences can be stated as written. What can be stated: at 50 bb,
-against both fields, A beats ADVANCED's river and the current solve, and it does not break against field E. The 100
-bb run is the open item; a default change would in any case need the owner's decision and a held-out run.
+**Verdict (the pre-registered sentence for bars 1, 2, 3 pass): "A beats both rivers against field I and does not
+break against field E."** A is a candidate for a default change. That change needs a separate decision by the project
+owner and a held-out confirmation run, neither of which is done here. (An earlier version of this file, at 93a5355,
+read "incomplete" because B3 had not run.)
 
 ## Where A's gain comes from (river divergence from C0, bb/100)
 | label (C0 > A) | B1 expert 50 | B2 intermediate 50 | T1, B2, for comparison |
@@ -67,17 +69,37 @@ gains roughly add up: T1 minus C0 (-6.54) plus T1's losses in the less-aggressiv
 against +13.04 measured. By line (B2), A's gain is in single-raised pots the hero opened (`open_called_hu` +12.45
 [+9.63, +15.26]); by position it is spread over BTN, CO, HJ, SB and UTG (each +2.1 to +2.9), BB +0.18.
 
+**B3 (intermediate field, 100 bb)**, same labels, A minus C0:
+| label (C0 > A) | B3 A | B3 T1, for comparison |
+|---|---|---|
+| call>fold | +20.80 [+17.41, +24.20], 432 hands | +16.00 [+13.45, +18.56], 340 |
+| call>bet | +5.46 [+1.95, +8.97], 159 | +4.82 [+1.31, +8.33], 159 |
+| fold>call | -2.72 [-3.47, -1.97], 75 | -2.36 [-3.07, -1.65], 64 |
+| fold>bet | -3.64 [-5.35, -1.94], 20 | -3.32 [-4.93, -1.70], 18 |
+| bet>check, check>bet | none | -11.47 [-14.47, -8.47], 757; -2.56 [-3.76, -1.35], 526 |
+| sizing | +0.15 [-0.30, +0.59], 30 | -2.37 [-5.59, +0.85], 1,106 |
+| bet>call | -2.76 [-4.66, -0.85], 49 | -1.86 [-3.53, -0.20], 34 |
+| bet>fold | -1.54 [-3.16, +0.07], 7 | (none) |
+| total | +15.75 | -3.27 |
+
+The same picture at 100 bb: A's gain is the facing-a-bet labels and it pays none of T1's betting losses. The
+additive reading again roughly holds: T1 minus C0 (-3.27) plus T1's less-aggressive, more-aggressive and sizing
+groups (13.33 + 2.56 + 2.37 = 18.26) is +14.99, against +15.75 measured. The `bet>call` / `bet>fold` labels (ADVANCED
+bets, then the solve faces a raise) cost A -4.30 together here, more than at 50 bb (-0.53 in B2). By line, the gain is
+again in `open_called_hu` (+12.89 [+7.30, +18.48]); by position UTG, CO, HJ (+4.2 to +5.1) and SB +2.67, BTN -1.30
+[-3.92, +1.31], BB +0.58.
+
 ## Controls
-| id | control | required | B1 | B2 |
-|---|---|---|---|---|
-| K1 | decomposition sum errors; records vs the bench's x | 0 / 0 | 0 / 0 | 0 / 0 |
-| K1b | independent recompute from the raw records (a second parser) vs the bench | max diff ~0 | 1.4e-14 | 2.7e-13 |
-| K2 | C0 absolute, field E, 95% CI contains 0 | yes | -2.08 [-13.01, +8.84]: yes | (field I) |
-| K3 | TS minus C0 upper < 0; chips outside river-ending hands; share in hands with a TS solver decision | < 0 / 0 / >= 90% | -25.46 / 0 / 100% | -43.57 / 0 / 100% |
-| K4 | pairing mismatches (every treatment) | 0 | 0 of 3,637 | 0 of 3,003 |
-| K5 | alignment errors; unattributed decisions (every world) | 0 / 0 | 0 / 0 | 0 / 0 |
-| K6 | chip errors; unfinished hands | 0 / 0 | 0 / 0 | 0 / 0 |
-| K7 | hero river checks decided by the solve: A = 0, T1 > 0 (the instrument can see one); `river_bet_advanced` A > 0, T1 = 0; A's `river_solver` > 0 | as stated | A 0, T1 1,533; 2,742 / 0; 1,203 | A 0, T1 2,222; 7,008 / 0; 1,797 |
+| id | control | required | B1 | B2 | B3 |
+|---|---|---|---|---|---|
+| K1 | decomposition sum errors; records vs the bench's x | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| K1b | independent recompute from the raw records (a second parser) vs the bench | max diff ~0 | 1.4e-14 | 2.7e-13 | 5.8e-15 |
+| K2 | C0 absolute, field E, 95% CI contains 0 | yes | -2.08 [-13.01, +8.84]: yes | (field I) | (field I) |
+| K3 | TS minus C0 upper < 0; chips outside river-ending hands; share in hands with a TS solver decision | < 0 / 0 / >= 90% | -25.46 / 0 / 100% | -43.57 / 0 / 100% | (TS not planned) |
+| K4 | pairing mismatches (every treatment) | 0 | 0 of 3,637 | 0 of 3,003 | 0 of 3,017 |
+| K5 | alignment errors; unattributed decisions (every world) | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| K6 | chip errors; unfinished hands | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| K7 | hero river checks decided by the solve: A = 0, T1 > 0 (the instrument can see one); `river_bet_advanced` A > 0, T1 = 0; A's `river_solver` > 0 | as stated | A 0, T1 1,533; 2,742 / 0; 1,203 | A 0, T1 2,222; 7,008 / 0; 1,797 | A 0, T1 2,190; 7,039 / 0; 1,830 |
 
 Before the code push: the switch's unit tests (`tests/test_river_first_bet.py`, 8 tests) and the existing suites
 (loss source, golden master, bench expert options, river multiway, freq range, range fit, river solver, expert bot:
@@ -91,16 +113,17 @@ T1 126 and TS 120 solver checks on its first 1,500 deals, so the count can be no
 | quantity | guess | measured | |
 |---|---|---|---|
 | A minus T1, I 50 | +12 (+-3) | +19.58 [+16.83, +22.33] | larger than guessed, outside my interval |
-| A minus T1, I 100 | +9 | not run | |
+| A minus T1, I 100 | +9 (first guess); +20 (CI about +-4, written at 62ae489 before B3) | +19.02 [+14.35, +23.69] | the second guess held; the first was too low |
 | A minus C0, I 50 | +4 (+-3) | +13.04 [+10.16, +15.92] | much larger; I expected the split not to add up and it roughly did |
-| A minus C0, I 100 | +8 | not run | |
+| A minus C0, I 100 | +8 (first guess); +18 (CI about +-5, written at 62ae489 before B3) | +15.75 [+9.93, +21.56] | within the second guess |
+| T1 minus C0, I 100 | -2 (CI about +-6, written at 62ae489 before B3) | -3.27 [-10.03, +3.48] | within |
 | A minus C0, E 50 | +5 (+-3) | +10.98 [+8.87, +13.10] | larger |
 | T1 minus C0, E 50 / I 50 | +3 / -8 | +2.34 / -6.54 | as guessed (replicates the loss-source runs on new deals) |
 | TS minus C0, E 50 / I 50 | -28 / -45 | -30.24 / -49.31 | close |
 | C0 absolute, E 50 | about 0 | -2.08 [-13.01, +8.84] | as guessed |
-| bars | 1 pass both; 2 pass 50, fail 100; 3 pass | 1, 2 pass at 50; 3 pass; 100 bb not measured | the 100 bb part cannot be scored |
+| bars | 1 pass both; 2 pass 50, fail 100; 3 pass | 1, 2, 3 pass (100 bb included) | bar 2 at 100 bb: the first guess was wrong |
 | split | almost all in facing-a-bet labels | yes: call>fold, call>bet; betting labels absent | as guessed |
-| wall time | ~2.0 h for three runs | 2 h 40 min for two runs | the machine was busier and the summary was slow (deviations) |
+| wall time | ~2.0 h for three runs | 2 h 40 min for B1 + B2; B3 alone 33.5 min (estimate 54) on an idle machine | the machine was busier and the summary was slow (deviations) |
 
 Where I was wrong: I read the split as a set of interacting effects and discounted its sum. Measured, A minus C0 at 50
 bb is close to "T1 minus C0, plus the betting losses T1 no longer pays".
@@ -120,8 +143,14 @@ bb is close to "T1 minus C0, plus the betting losses T1 no longer pays".
    already written (exit 0 at 19:23:15). The stop-rule check was then applied by hand at 19:23:37 with the same
    numbers. No results were affected.
 4. The prereg's run-time estimate (~2.0 h) was wrong by more than the margin it needed; it did not cut deals.
+5. **B3 was run separately, twice started.** Its expected numbers were committed first (62ae489). A first start at
+   19:30:09 UTC was stopped before it wrote any output, when the machine's owner asked for the CPU back; it produced
+   no results. It was then run from the start at 23:52:25 UTC on 2026-12-16, at 62ae489, with the same command
+   (`run_b3.sh`: seed 17, 20,000 deals, A and T1 against C0, 3 h cap; 0 files changed under `poker_engine` and
+   `tests` against 93a5355), and finished at 00:25:56 UTC on 2026-12-17 (33.5 min, estimate 54; the machine was
+   otherwise idle). Only this second run exists.
 
 ## What this does not show
-- 100 bb (B3), 25 bb, other fields, human opponents.
+- 25 bb, other fields, human opponents.
 - The locked-calling solve (second arm, not run: the solver has no node locking).
 - A held-out confirmation: any default change needs one, and the owner's decision.
