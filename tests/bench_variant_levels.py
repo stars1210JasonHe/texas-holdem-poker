@@ -19,16 +19,21 @@ A side of a pair is a level name, optionally with options after slashes (EXPERT 
     expert/permuted=7      negative control: every table lookup reads the row of another class
                            (poker_engine.expert_tables.permutation(7))
     expert/river=1         live river solve on (needs POKER_PFSOLVE = the pfsolve binary, else it plays river=0);
-                           expert/river=0 (the default) off; expert/river=scrambled the negative control of
+                           expert/river=0 off (the bench default, see below); expert/river=scrambled the negative control of
                            docs/bots_expert/EXPECTED_RIVER.md (the same solve fed a wrong board)
     expert/ranges=narrow   the river solve's ranges narrowed by the flop and turn actions
                            (docs/bots_expert/EXPECTED_RANGE.md); ranges=chart (the default) the preflop-chart
                            ranges; ranges=scrambled the C-range negative control (narrowed on a wrong flop/turn)
+    Bench defaults: an EXPERT spec that does not name sixmax, river or riverbet, with the matching setting
+    (POKER_EXPERT_6MAX, POKER_EXPERT_RIVER, POKER_EXPERT_RIVER_BET) unset, plays sixmax=0, river=0, riverbet=solver:
+    the game's defaults before 2026-12-17, so the arm strings of every results file written before then keep their
+    meaning. The game's defaults since then are sixmax=1, river=1, riverbet=advanced
+    (docs/bots_expert/RESULTS_RIVER_DEFAULT.md); name them in the spec to play them here.
     expert/sixmax=1        6-max: read the 6-max preflop charts and solve 6-max rivers with two live players
-                           (docs/bots_expert/EXPECTED_MULTIWAY.md); sixmax=0 off (the default: POKER_EXPERT_6MAX)
+                           (docs/bots_expert/EXPECTED_MULTIWAY.md); sixmax=0 off (the bench default, see below)
     expert/riverbet=advanced  with the river solve on: a river decision with nothing to call is ADVANCED's (bet/check
                            and size), the solve decides only when facing a bet
-                           (docs/bots_expert/EXPECTED_RIVER_FIRST_BET.md); riverbet=solver (the default) as before
+                           (docs/bots_expert/EXPECTED_RIVER_FIRST_BET.md); riverbet=solver (the bench default, see below) as before
     expert/ranges=freq     6-max: on the "called one open" line, the opponent's range from its observed preflop
                            frequencies when the gate lets it in (docs/bots_expert/EXPECTED_FREQ_RANGE.md);
                            ranges=oracle the same line from INTERMEDIATE's own preflop rule (a diagnostic; --seats 6
@@ -115,6 +120,15 @@ def make_bot(player_id, name, spec, stack):
             bot.expert_river_ranges = value
         else:
             permuted = int(value)
+    if level == 'expert':
+        # bench defaults (module docstring): the game's defaults before 2026-12-17 where the spec and the setting
+        # are both silent, so earlier arm strings keep their meaning
+        if bot.expert_sixmax is None and 'POKER_EXPERT_6MAX' not in os.environ:
+            bot.expert_sixmax = False
+        if bot.expert_river is None and 'POKER_EXPERT_RIVER' not in os.environ:
+            bot.expert_river = 'off'
+        if bot.expert_river_bet is None and 'POKER_EXPERT_RIVER_BET' not in os.environ:
+            bot.expert_river_bet = 'solver'
     if permuted is not None:
         from poker_engine import expert_tables
         extra = expert_tables.sixmax_dirs() if bot.expert_sixmax else None

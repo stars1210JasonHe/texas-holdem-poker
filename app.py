@@ -3209,6 +3209,8 @@ if __name__ == '__main__':
                 print("📱 未检测到局域网 IP，其他设备可能无法连接")
             print(f"   （后面日志里的 0.0.0.0:{POKER_PORT} 表示监听所有网卡，不能直接在浏览器打开）")
         print("🎮 游戏已准备就绪！")
+        from poker_engine import river_solver
+        print("🤖 " + river_solver.status_line())
         print("⚙️ 自动维护已启动 (每3分钟清理空房间)")
     
     run_kwargs = {'allow_unsafe_werkzeug': True} if POKER_ALLOW_WERKZEUG and POKER_ASYNC_MODE == 'threading' else {}

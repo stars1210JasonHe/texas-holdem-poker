@@ -100,6 +100,19 @@ def available() -> bool:
     return binary() is not None
 
 
+def status_line() -> str:
+    """One line for the game's start-up log: whether EXPERT's live river solve can run with the current settings
+    (POKER_EXPERT_RIVER default on since 2026-12-17; without the binary EXPERT plays ADVANCED's river, silently per
+    hand, so this line is where a missing binary shows)."""
+    if os.environ.get('POKER_EXPERT_RIVER', '1').strip().lower() not in ('1', 'on', 'scrambled'):
+        return 'EXPERT river solve: off (POKER_EXPERT_RIVER)'
+    exe = binary()
+    if exe is None:
+        return ('EXPERT river solve: on, but POKER_PFSOLVE does not name the pfsolve binary, '
+                "so EXPERT plays ADVANCED's river")
+    return f'EXPERT river solve: on, solver {exe}'
+
+
 def settings() -> Dict:
     cap = _env_float('POKER_PFSOLVE_MAX_SECONDS', 5.0)
     return {'threads': max(1, int(_env_float('POKER_PFSOLVE_THREADS', 2))),

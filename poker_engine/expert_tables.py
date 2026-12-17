@@ -16,8 +16,9 @@ Settings (environment):
   POKER_EXPERT_6MAX        1 = EXPERT also reads the 6-max preflop charts shipped in <data dir>/6max/ (used in hands
                            dealt to exactly 6 players) and, when the river solve is on, solves 6-max rivers with two
                            live players (poker_engine/river_solver.py; docs/bots_expert/EXPECTED_MULTIWAY.md).
-                           Default 0: the 6max/ folder is not read. A 6max file placed in the data dir itself is read
-                           as before, whatever this setting says.
+                           Default 1 since 2026-12-17 (docs/bots_expert/RESULTS_RIVER_DEFAULT.md); 0 = the 6max/
+                           folder is not read. A 6max file placed in the data dir itself is read as before, whatever
+                           this setting says.
 """
 import json
 import math
@@ -286,8 +287,8 @@ def default_6max() -> ExpertTables:
 
 
 def sixmax_on() -> bool:
-    """The POKER_EXPERT_6MAX setting (default off)."""
-    return os.environ.get('POKER_EXPERT_6MAX', '0').strip().lower() in ('1', 'on', 'true', 'yes')
+    """The POKER_EXPERT_6MAX setting (default on since 2026-12-17)."""
+    return os.environ.get('POKER_EXPERT_6MAX', '1').strip().lower() not in ('0', 'off', 'false', 'no')
 
 
 def switch_bb() -> float:

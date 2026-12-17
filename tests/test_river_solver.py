@@ -466,15 +466,18 @@ def test_river_solve_is_off_by_default_and_on_with_the_setting(tables, monkeypat
     monkeypatch.setattr(river_solver, 'available', lambda: True)
     monkeypatch.setattr(river_solver, 'binary', lambda: 'fake')
     monkeypatch.setattr(river_solver, 'process', lambda exe, threads: calls.append(1) or FakeClient(pick=0))
-    monkeypatch.delenv('POKER_EXPERT_RIVER', raising=False)
+    monkeypatch.setenv('POKER_EXPERT_RIVER_BET', 'solver')     # nothing to call here: only the solver setting solves
+    monkeypatch.setenv('POKER_EXPERT_RIVER', '0')
     t, sb, bb = to_river(tables)
     expert_decision(t, bb, 1)
     assert calls == [] and bb.expert_stats['river_solver'] == 0
-    monkeypatch.setenv('POKER_EXPERT_RIVER', '1')
+    monkeypatch.delenv('POKER_EXPERT_RIVER')                                   # default on since 2026-12-17
     assert expert_decision(t, bb, 1) == (PlayerAction.CHECK, 0) and bb.expert_stats['river_solver'] == 1
+    monkeypatch.setenv('POKER_EXPERT_RIVER', '1')
+    assert expert_decision(t, bb, 1) == (PlayerAction.CHECK, 0) and bb.expert_stats['river_solver'] == 2
     bb.expert_river = 'off'                                                    # the bench option wins over the env
     expert_decision(t, bb, 1)
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 def test_flop_and_turn_never_call_the_solver(tables, monkeypatch):
@@ -554,7 +557,7 @@ def test_bench_river_option():
     assert bench.make_bot('a', 'A', 'expert/river=1', 200).expert_river == 'on'
     assert bench.make_bot('a', 'A', 'expert/river=0', 200).expert_river == 'off'
     assert bench.make_bot('a', 'A', 'expert/river=scrambled/switch=0', 200).expert_river == 'scrambled'
-    assert bench.make_bot('a', 'A', 'expert', 200).expert_river is None
+    assert bench.make_bot('a', 'A', 'expert', 200).expert_river == 'off'    # bench default (pre-2026-12-17)
     for bad in ('expert/river=2', 'advanced/river=1'):
         with pytest.raises(ValueError):
             bench.make_bot('a', 'A', bad, 200)

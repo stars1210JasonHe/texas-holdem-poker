@@ -66,23 +66,30 @@ def test_can_bet_goes_to_advanced_and_facing_a_bet_to_the_solve(tables6, solver)
     assert d[0] in (PlayerAction.FOLD, PlayerAction.CALL, PlayerAction.RAISE, PlayerAction.ALL_IN)
 
 
-@pytest.mark.parametrize('setting', [None, 'solver'])
-def test_default_and_solver_setting_solve_when_the_hero_can_bet(tables6, solver, setting):
-    t, s, bb = river_bb(tables6, setting)
+def test_solver_setting_solves_when_the_hero_can_bet(tables6, solver):
+    t, s, bb = river_bb(tables6, 'solver')
     random.seed(2)
     bb.decide_action(t._bot_game_state(bb))
     st = bb.expert_stats
     assert len(solver) == 1 and st['river_solver'] == 1 and st['river_bet_advanced'] == 0 and st['advanced'] == 0
 
 
-def test_environment_setting_is_read_when_the_attribute_is_unset(tables6, solver, monkeypatch):
-    monkeypatch.setenv('POKER_EXPERT_RIVER_BET', 'advanced')
+def test_default_is_advanced_since_2026_12_17(tables6, solver):
+    # docs/bots_expert/RESULTS_RIVER_DEFAULT.md: with the attribute and the setting unset, ADVANCED bets
     t, s, bb = river_bb(tables6, None)
     random.seed(2)
     bb.decide_action(t._bot_game_state(bb))
-    assert solver == [] and bb.expert_stats['river_bet_advanced'] == 1
-    bb2 = river_bb(tables6, 'solver')[2]
-    assert bb2._expert_river_bet() == 'solver'                          # the bench option wins over the env
+    assert solver == [] and bb.expert_stats['river_bet_advanced'] == 1 and bb.expert_stats['river_solver'] == 0
+
+
+def test_environment_setting_is_read_when_the_attribute_is_unset(tables6, solver, monkeypatch):
+    monkeypatch.setenv('POKER_EXPERT_RIVER_BET', 'solver')
+    t, s, bb = river_bb(tables6, None)
+    random.seed(2)
+    bb.decide_action(t._bot_game_state(bb))
+    assert len(solver) == 1 and bb.expert_stats['river_bet_advanced'] == 0
+    bb2 = river_bb(tables6, 'advanced')[2]
+    assert bb2._expert_river_bet() == 'advanced'                        # the bench option wins over the env
 
 
 def test_with_the_solve_off_the_switch_does_nothing(tables6, solver):
@@ -96,7 +103,7 @@ def test_with_the_solve_off_the_switch_does_nothing(tables6, solver):
 def test_bench_option_is_river_only():
     import bench_variant_levels as bench
     assert bench.make_bot('a', 'A', A, 1000).expert_river_bet == 'advanced'
-    assert bench.make_bot('a', 'A', T1, 1000).expert_river_bet is None
+    assert bench.make_bot('a', 'A', T1, 1000).expert_river_bet == 'solver'   # bench default (pre-2026-12-17)
     with pytest.raises(ValueError):
         bench.make_bot('a', 'A', 'expert/riverbet=maybe', 1000)
     bench.check_river_only(A, CONTROL)
@@ -125,3 +132,40 @@ def test_bench_chunk_a_world_has_no_solver_check(monkeypatch):
     s = ls.summarize(recs, worlds, out['x'], bench.BB)
     assert s['checks']['sum_errors'] == 0 and s['checks']['x_errors'] == 0
     assert s['checks']['river_solver_checks'][A] == 0 and s['checks']['river_solver_checks'][T1] > 0
+
+
+def test_game_defaults_since_2026_12_17():
+    # an EXPERT with nothing set plays the confirmed configuration (RESULTS_RIVER_DEFAULT.md)
+    from poker_engine.bot import Bot, BotLevel
+    b = Bot('e', 'E', 1000, BotLevel.EXPERT)
+    assert b._expert_sixmax() is True and b._expert_river_mode() == 'on' and b._expert_river_bet() == 'advanced'
+
+
+@pytest.mark.parametrize('env, want', [({'POKER_EXPERT_6MAX': '0'}, (False, 'on', 'advanced')),
+                                       ({'POKER_EXPERT_RIVER': '0'}, (True, 'off', 'advanced')),
+                                       ({'POKER_EXPERT_RIVER_BET': 'solver'}, (True, 'on', 'solver'))])
+def test_each_default_can_be_turned_back(monkeypatch, env, want):
+    from poker_engine.bot import Bot, BotLevel
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    b = Bot('e', 'E', 1000, BotLevel.EXPERT)
+    assert (b._expert_sixmax(), b._expert_river_mode(), b._expert_river_bet()) == want
+
+
+def test_bench_defaults_keep_earlier_arm_strings(monkeypatch):
+    import bench_variant_levels as bench
+    b = bench.make_bot('a', 'A', 'expert', 1000)
+    assert (b.expert_sixmax, b.expert_river, b.expert_river_bet) == (False, 'off', 'solver')
+    assert (b._expert_sixmax(), b._expert_river_mode(), b._expert_river_bet()) == (False, 'off', 'solver')
+    monkeypatch.setenv('POKER_EXPERT_6MAX', '1')                       # a setting given: the bench leaves it to it
+    assert bench.make_bot('a', 'A', 'expert', 1000).expert_sixmax is None
+    assert bench.make_bot('a', 'A', 'advanced', 1000).expert_sixmax is None
+
+
+def test_status_line_names_a_missing_binary(monkeypatch):
+    monkeypatch.delenv('POKER_PFSOLVE', raising=False)
+    assert 'does not name the pfsolve binary' in river_solver.status_line()
+    monkeypatch.setattr(river_solver, 'binary', lambda: 'C:/x/pfsolve.exe')
+    assert river_solver.status_line() == 'EXPERT river solve: on, solver C:/x/pfsolve.exe'
+    monkeypatch.setenv('POKER_EXPERT_RIVER', '0')
+    assert river_solver.status_line() == 'EXPERT river solve: off (POKER_EXPERT_RIVER)'

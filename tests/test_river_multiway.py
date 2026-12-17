@@ -122,7 +122,10 @@ def test_setting_turns_the_6max_chart_on(monkeypatch):
         random.seed(4)
         utg.decide_action(t._bot_game_state(utg))
         return utg
-    assert utg_first_decision().expert_stats['preflop_table'] == 0          # default: ADVANCED preflop, as before
+    monkeypatch.setenv('POKER_EXPERT_6MAX', '0')
+    assert utg_first_decision().expert_stats['preflop_table'] == 0          # off: ADVANCED preflop
+    monkeypatch.delenv('POKER_EXPERT_6MAX')
+    assert utg_first_decision().expert_stats['preflop_table'] == 1          # default on since 2026-12-17
     monkeypatch.setenv('POKER_EXPERT_6MAX', '1')
     assert utg_first_decision().expert_stats['preflop_table'] == 1
     t, ps = new_table(6, [50] * 6, [BotLevel.EXPERT] * 6)
@@ -136,7 +139,7 @@ def test_bench_sixmax_option():
     import bench_variant_levels as bench
     assert bench.make_bot('a', 'A', 'expert/sixmax=1', 200).expert_sixmax is True
     assert bench.make_bot('a', 'A', 'expert/sixmax=0', 200).expert_sixmax is False
-    assert bench.make_bot('a', 'A', 'expert', 200).expert_sixmax is None
+    assert bench.make_bot('a', 'A', 'expert', 200).expert_sixmax is False   # bench default (pre-2026-12-17)
     b = bench.make_bot('a', 'A', 'expert/permuted=7/sixmax=1', 200)          # the control's tables see 6-max too
     assert b.expert_tables.permutation == expert_tables.permutation(7) and b.expert_tables.preflop('6max', 50)
     for bad in ('expert/sixmax=2', 'advanced/sixmax=1'):
@@ -309,11 +312,13 @@ def test_the_bot_passes_the_setting(tables6, monkeypatch):
     monkeypatch.setattr(river_solver, 'binary', lambda: 'fake')
     monkeypatch.setattr(river_solver, 'process', lambda exe, threads: calls.append(1) or FakeClient(pick=0))
     monkeypatch.setenv('POKER_EXPERT_RIVER', '1')
+    monkeypatch.setenv('POKER_EXPERT_RIVER_BET', 'solver')     # nothing to call here: only the solver setting solves
+    monkeypatch.setenv('POKER_EXPERT_6MAX', '0')
     t, s = to_river6(tables6, 'co_bb')
     bb = s['BB']
     random.seed(2)
     bb.decide_action(t._bot_game_state(bb))
-    assert calls == [] and bb.expert_stats['river_solver'] == 0 and bb.expert_stats['advanced'] == 1   # default off
+    assert calls == [] and bb.expert_stats['river_solver'] == 0 and bb.expert_stats['advanced'] == 1   # 6-max off
     monkeypatch.setenv('POKER_EXPERT_6MAX', '1')
     d = bb.decide_action(t._bot_game_state(bb))
     assert d == (PlayerAction.CHECK, 0) and bb.expert_stats['river_solver'] == 1 and len(calls) == 1

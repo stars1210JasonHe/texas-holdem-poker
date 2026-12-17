@@ -52,7 +52,8 @@ class Bot(Player):
         self.expert_tables = None
         self.expert_switch_bb = None
         # live river solve (poker_engine/river_solver.py): 'on', 'off' or 'scrambled' (negative control: a wrong
-        # board is fed to the solver); None = the POKER_EXPERT_RIVER setting (default off)
+        # board is fed to the solver); None = the POKER_EXPERT_RIVER setting (default on since 2026-12-17,
+        # docs/bots_expert/RESULTS_RIVER_DEFAULT.md; without the POKER_PFSOLVE binary it plays ADVANCED's river)
         self.expert_river = None
         # the ranges given to the river solve: 'chart', 'narrow' (narrowed by the flop and turn actions,
         # poker_engine/river_ranges.py) or 'scrambled' (negative control); None = the POKER_EXPERT_RIVER_RANGES
@@ -65,10 +66,11 @@ class Bot(Player):
         self.expert_preflop_counts = None
         # who decides a river decision with nothing to call when the live solve is on: 'solver' (as every other river
         # decision) or 'advanced' (ADVANCED's bet/check rule and size; the solve only when facing a bet,
-        # docs/bots_expert/EXPECTED_RIVER_FIRST_BET.md); None = the POKER_EXPERT_RIVER_BET setting (default solver)
+        # docs/bots_expert/EXPECTED_RIVER_FIRST_BET.md); None = the POKER_EXPERT_RIVER_BET setting (default advanced
+        # since 2026-12-17)
         self.expert_river_bet = None
         # 6-max: read the shipped 6-max preflop charts and solve 6-max rivers with two live players
-        # (docs/bots_expert/EXPECTED_MULTIWAY.md); None = the POKER_EXPERT_6MAX setting (default off)
+        # (docs/bots_expert/EXPECTED_MULTIWAY.md); None = the POKER_EXPERT_6MAX setting (default on since 2026-12-17)
         self.expert_sixmax = None
         self.river_solve_times: List[float] = []
         self.river_range_times: List[float] = []
@@ -446,14 +448,14 @@ class Bot(Player):
         mode = self.expert_river
         if mode is None:
             mode = {'1': 'on', 'on': 'on', 'scrambled': 'scrambled'}.get(
-                os.environ.get('POKER_EXPERT_RIVER', '0').strip().lower(), 'off')
+                os.environ.get('POKER_EXPERT_RIVER', '1').strip().lower(), 'off')
         return mode
 
     def _expert_river_bet(self) -> str:
         setting = self.expert_river_bet
         if setting is None:
-            setting = os.environ.get('POKER_EXPERT_RIVER_BET', 'solver').strip().lower()
-        return 'advanced' if setting == 'advanced' else 'solver'
+            setting = os.environ.get('POKER_EXPERT_RIVER_BET', 'advanced').strip().lower()
+        return 'solver' if setting == 'solver' else 'advanced'
 
     def _expert_sixmax(self) -> bool:
         return expert_tables.sixmax_on() if self.expert_sixmax is None else bool(self.expert_sixmax)
