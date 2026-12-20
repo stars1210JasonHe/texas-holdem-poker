@@ -1,20 +1,33 @@
-"""Layout acceptance for the front end, desktop 1440x900 and phone 390x844 (headless Chromium, audio muted).
+"""Layout acceptance for the front end (headless Chromium, audio muted).
 
-Written BEFORE the redesign (owner's choice 2026-12-20: oval table + fix what is broken, dark modern style, desktop and phone,
-music panel collapsed to an icon). Run on 1df4605 (main before the redesign) it must FAIL on L1, L3, L4 and L6; see
-docs/frontend/EXPECTED_LAYOUT.md for the readings taken there.
+Written BEFORE the redesign (owner's choice 2026-12-20: fix what is broken + oval table, dark modern style, desktop and
+phone, music panel collapsed to an icon); widened after two plan reviews the same night (seat counts 2/4/9, 1366x768,
+landscape phone, bet panel, long name, a whole hand, notices, HTML in a table title). Run on 1df4605 (main before the
+redesign) it must FAIL; see docs/frontend/EXPECTED_LAYOUT.md for the readings taken there.
+
+Sizes: desktop 1440x900, laptop 1366x768, phone 390x844 (all checks); landscape phone 844x390 (L1, L2, L6, L7 only:
+a 390 px high screen is not expected to show the whole table without scrolling).
 
   L1  no control is covered: for every visible button / input / select / link, scrolled to the centre of the view,
-      document.elementFromPoint(centre) is the control itself or inside it. With the create-room dialog open only
-      the controls inside #createTableForm are checked.
+      document.elementFromPoint at its centre AND at its four inner corners (15 % / 85 %) lands on the control or
+      inside it. With the create-room dialog open only the controls inside #createTableForm are checked.
+      L1n: the same with a notice on screen, made hit-testable for the check (notices let clicks through, but must
+      not sit on a control's label either).
   L2  no sideways scrolling: documentElement.scrollWidth <= innerWidth + 1.
   L3  at my turn, with the page at the top, my two cards, the board, the pot and the visible action buttons are all
-      inside the viewport (nothing to scroll for).
-  L4  six seats sit around the board: the seat boxes do not overlap each other or the board, and the board's centre
-      lies inside the box spanned by the seat centres, with seats both above and below the board's centre.
-      Seats = [data-seat] elements, or the children of #playersArea when the page has none.
+      inside the viewport (nothing to scroll for), and nothing (a fixed action bar, say) sits on top of my cards or
+      the pot (centre and inner corners). Controls for that half: test_l3_cover_check_can_fail.
+      L3b: with the bet panel open, its own controls are inside the view and not covered (it may cover my cards).
+  L4  the seats sit around the board: seat boxes overlap neither each other nor the board, the board's centre lies
+      between the seat centres left-right, and seats sit both above and below it. Checked at 2, 4, 6 and 9 seats
+      (for 2 seats: no overlaps and the two seats on opposite sides of the board). Seats = [data-seat] elements, or
+      the children of #playersArea when the page has none.
+  L5  (not a machine check) the look of undealt board slots: judged by eye in the screenshots. The number is kept
+      so the other names match the plan.
   L6  the music player, collapsed (as on load), covers at most 60 x 60 px.
-  L7  no uncaught page error.
+  L7  no uncaught page error, from the start page to the end of one whole hand.
+  L8  text a user typed is shown as text: a table title holding HTML (<img onerror=...>) neither runs nor becomes an
+      element, in the lobby list or on the table page.
 
 Skip with SKIP_BROWSER=1. Needs the CDN scripts in templates/base.html.
 """
@@ -25,8 +38,11 @@ import pytest
 pytestmark = pytest.mark.skipif(os.environ.get('SKIP_BROWSER') == '1', reason='SKIP_BROWSER=1')
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SIZES = {'desktop': (1440, 900), 'phone': (390, 844)}
+SIZES = {'desktop': (1440, 900), 'laptop': (1366, 768), 'phone': (390, 844), 'landscape': (844, 390)}
+FULL = ('desktop', 'laptop', 'phone')            # sizes that get L3 / L4 as well
+MOBILE = ('phone', 'landscape')
 SHOT_DIR = os.environ.get('POKER_LAYOUT_SHOTS')   # optional: save one full-page screenshot per page and size
+XSS_TITLE = '<img src=x onerror=__x=1>'          # 25 characters, inside the title field's maxlength of 30
 
 
 def _free_port():
@@ -87,10 +103,18 @@ def browser():
         pw.stop()
 
 
+NAME_JS = r"""function name(e) {
+  return e ? (e.id ? '#' + e.id : e.tagName.toLowerCase() + '.' + (e.className || '').toString().split(' ')[0]) : 'nothing';
+}"""
+
+PROBE_PTS = '[[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]]'
+
 COVERED_JS = r"""(scope) => {
+  %s
   const sel = 'button, input:not([type=hidden]), select, textarea, a[href]';
   const root = scope ? document.querySelector(scope) : document;
   const out = [];
+  if (!root) return ['scope ' + scope + ' missing'];
   for (const el of root.querySelectorAll(sel)) {
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || el.disabled) continue;
@@ -99,18 +123,19 @@ COVERED_JS = r"""(scope) => {
     if (el.closest('[aria-hidden=true]')) continue;
     el.scrollIntoView({block: 'center', inline: 'center'});
     const r = el.getBoundingClientRect();
-    const x = r.left + r.width / 2, y = r.top + r.height / 2;
-    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;   // cannot be brought into view: L2/L3 territory
-    const hit = document.elementFromPoint(x, y);
-    if (!hit || !(hit === el || el.contains(hit))) {
-      const name = el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + (el.className || '').toString().split(' ')[0];
-      const by = hit ? (hit.id ? '#' + hit.id : hit.tagName.toLowerCase() + '.' + (hit.className || '').toString().split(' ')[0]) : 'nothing';
-      out.push(name + ' covered by ' + by);
+    for (const [fx, fy] of %s) {
+      const x = r.left + r.width * fx, y = r.top + r.height * fy;
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;   // cannot be brought into view: L2/L3 territory
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !(hit === el || el.contains(hit) || hit.contains(el))) {   // an ancestor = outside its rounded shape
+        out.push(name(el) + ' covered at (' + fx + ',' + fy + ') by ' + name(hit));
+        break;
+      }
     }
   }
   window.scrollTo(0, 0);
   return out;
-}"""
+}""" % (NAME_JS, PROBE_PTS)
 
 OVERFLOW_JS = '() => document.documentElement.scrollWidth - innerWidth'
 
@@ -126,6 +151,7 @@ MUSIC_JS = r"""() => {
 }"""
 
 IN_VIEW_JS = r"""() => {
+  %s
   window.scrollTo(0, 0);
   const need = ['#myCards', '#communityCards', '#potAmount'];
   for (const id of ['#foldBtn', '#checkBtn', '#callBtn', '#raiseBtn', '#betBtn', '#allinBtn']) {
@@ -140,17 +166,48 @@ IN_VIEW_JS = r"""() => {
     if (r.top < 0 || r.left < 0 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5)
       out.push(`${id} outside view (top ${Math.round(r.top)} bottom ${Math.round(r.bottom)} of ${innerHeight})`);
   }
+  // Inside the view is not enough: a fixed action bar can sit on top of the cards (found by eye, 2026-12-20).
+  const tops = [...document.querySelectorAll('#myCards > *')].map((c, i) => ['my card ' + i, c, document.querySelector('#myCards')]);
+  const pot = document.querySelector('#potAmount');
+  if (pot) tops.push(['#potAmount', pot, pot]);
+  for (const [label, el, owner] of tops) {
+    const r = el.getBoundingClientRect();
+    for (const [fx, fy] of %s) {
+      const x = r.left + r.width * fx, y = r.top + r.height * fy;
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;   // reported above as outside view
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !(owner.contains(hit) || hit.contains(owner))) {   // an ancestor = outside its rounded shape
+        out.push(`${label} covered at (${fx},${fy}) by ${name(hit)}`);
+        break;
+      }
+    }
+  }
+  return out;
+}""" % (NAME_JS, PROBE_PTS)
+
+BET_PANEL_JS = r"""() => {
+  const out = [];
+  const area = document.querySelector('#betInputArea');
+  if (!area || getComputedStyle(area).display === 'none' || area.getBoundingClientRect().height === 0)
+    return ['bet panel did not open'];
+  for (const id of ['#betSlider', '#betAmount', '#confirmBetBtn', '#cancelBetBtn']) {
+    const el = document.querySelector(id);
+    if (!el || getComputedStyle(el).display === 'none') continue;
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.left < 0 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5)
+      out.push(`${id} outside view (top ${Math.round(r.top)} bottom ${Math.round(r.bottom)} of ${innerHeight})`);
+  }
   return out;
 }"""
 
-SEATS_JS = r"""() => {
+SEATS_JS = r"""(n) => {
   let seats = [...document.querySelectorAll('[data-seat]')];
   if (!seats.length) seats = [...document.querySelectorAll('#playersArea > *')];
   seats = seats.filter(s => s.getBoundingClientRect().width > 0);
   const board = document.querySelector('#communityCards').getBoundingClientRect();
   const R = seats.map(s => s.getBoundingClientRect());
   const out = [];
-  if (R.length !== 6) out.push('seats visible: ' + R.length);
+  if (R.length !== n) out.push('seats visible: ' + R.length + ' of ' + n);
   const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
   for (let i = 0; i < R.length; i++) {
     if (ov(R[i], board)) out.push('seat ' + i + ' overlaps the board');
@@ -158,10 +215,25 @@ SEATS_JS = r"""() => {
   }
   const cx = R.map(r => (r.left + r.right) / 2), cy = R.map(r => (r.top + r.bottom) / 2);
   const bx = (board.left + board.right) / 2, by = (board.top + board.bottom) / 2;
-  if (!(Math.min(...cx) < bx && bx < Math.max(...cx))) out.push('board centre not between seats left-right');
-  if (!(cy.some(y => y < by) && cy.some(y => y > by))) out.push('no seats both above and below the board centre');
+  if (R.length === 2) {
+    const oppositeY = (cy[0] - by) * (cy[1] - by) < 0, oppositeX = (cx[0] - bx) * (cx[1] - bx) < 0;
+    if (!oppositeY && !oppositeX) out.push('the two seats are not on opposite sides of the board');
+  } else if (R.length > 2) {
+    if (!(Math.min(...cx) < bx && bx < Math.max(...cx))) out.push('board centre not between seats left-right');
+    if (!(cy.some(y => y < by) && cy.some(y => y > by))) out.push('no seats both above and below the board centre');
+  }
   return out;
 }"""
+
+NOTICE_JS = r"""() => {
+  if (typeof showNotification !== 'function') return 'no showNotification';
+  showNotification('轮到您行动 — a fairly long notice to test the cover');
+  const c = document.querySelector('#notifications');
+  if (c) c.style.pointerEvents = 'auto';
+  for (const k of (c ? c.children : [])) k.style.pointerEvents = 'auto';
+  return 'shown';
+}"""
+NOTICE_OFF_JS = r"""() => { const c = document.querySelector('#notifications'); if (c) { c.style.pointerEvents = ''; c.innerHTML = ''; } }"""
 
 
 def _shot(page, size, name):
@@ -170,53 +242,115 @@ def _shot(page, size, name):
         page.screenshot(path=os.path.join(SHOT_DIR, f'{size}_{name}.png'), full_page=True)
 
 
-def _walk(browser, size):
-    """Visit start, lobby, create form, 6-seat table waiting, my turn; return {page: {check: findings}}."""
+def _context(browser, size):
     w, h = SIZES[size]
-    ctx = browser.new_context(viewport={'width': w, 'height': h}, is_mobile=(size == 'phone'),
-                              has_touch=(size == 'phone'))
-    page = ctx.new_page()
-    errors, found = [], {}
-    page.on('pageerror', lambda e: errors.append(str(e)))
-    page.on('dialog', lambda d: d.accept('3'))
+    return browser.new_context(viewport={'width': w, 'height': h}, is_mobile=(size in MOBILE),
+                               has_touch=(size in MOBILE))
 
-    def check(name, extra=(), scope=None):
-        page.wait_for_timeout(600)
-        _shot(page, size, name)
-        f = {'L1': page.evaluate(COVERED_JS, scope), 'L2': page.evaluate(OVERFLOW_JS), 'L6': page.evaluate(MUSIC_JS)}
-        for key, js in extra:
-            f[key] = page.evaluate(js)
-        found[name] = f
 
+def _enter_table(page, check, size, seats, title):
+    """Start page -> lobby -> create dialog -> table with `seats` seats, all filled with bots, my turn."""
     def click(selector):
         # dispatch, not a mouse click: a covered control must not stop the walk; L1 reports the covering
         page.locator(selector).first.dispatch_event('click')
 
+    page.goto(BASE + '/')
+    check('start')
+    page.fill('#nickname', ('W' * 14 + uuid.uuid4().hex)[:20])     # the widest 20-character name
+    click('#joinBtn')
+    page.wait_for_url('**/lobby', timeout=20000)
+    page.wait_for_function('() => typeof socket !== "undefined" && socket && socket.connected', timeout=20000)
+    check('lobby')
+    click('#createTableBtn')
+    check('create', scope='#createTableForm')   # an open dialog covers the page behind it on purpose
+    page.fill('#tableTitle', title)
+    page.select_option('#maxPlayers', str(seats))
+    click('#createTableForm button[type=submit]')
+    page.wait_for_url('**/table/**', timeout=20000)
+    page.wait_for_function('() => typeof currentTableState !== "undefined" && currentTableState', timeout=20000)
+    page.evaluate('() => { window.__handsEnded = 0; socket.on("hand_ended", () => { window.__handsEnded++; }); }')
+    for i in range(seats - 1):
+        click('#addBotBtn')
+        page.wait_for_function(f'() => currentTableState.players.length === {i + 2}', timeout=20000)
+    check('table')
+    click('#startHandBtn')
+    page.wait_for_function('() => document.querySelectorAll("#myCards > *").length === 2', timeout=20000)
+    page.wait_for_function('() => { const a = document.querySelector("#actionButtons");'
+                           ' return a && getComputedStyle(a).display !== "none" && a.getBoundingClientRect().height > 0; }',
+                           timeout=60000)
+    return click
+
+
+def _walk(browser, size, seats=6, whole=True):
+    """Return ({page: {check: findings}}, page errors)."""
+    ctx = _context(browser, size)
+    page = ctx.new_page()
+    errors, found = [], {}
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('dialog', lambda d: d.accept('3'))
+    full = size in FULL
+
+    def check(name, extra=(), scope=None):
+        page.wait_for_timeout(600)
+        _shot(page, f'{size}_{seats}', name)
+        f = {'L1': page.evaluate(COVERED_JS, scope), 'L2': page.evaluate(OVERFLOW_JS), 'L6': page.evaluate(MUSIC_JS)}
+        for key, js, arg in extra:
+            f[key] = page.evaluate(js, arg) if arg is not None else page.evaluate(js)
+        found[name] = f
+
+    title = XSS_TITLE if whole else f'layout {size} {seats}'
     try:
-        page.goto(BASE + '/')
-        check('start')
-        page.fill('#nickname', 'lay' + uuid.uuid4().hex[:6])
-        click('#joinBtn')
-        page.wait_for_url('**/lobby', timeout=20000)
-        page.wait_for_function('() => typeof socket !== "undefined" && socket && socket.connected', timeout=20000)
-        check('lobby')
-        click('#createTableBtn')
-        check('create', scope='#createTableForm')   # an open dialog covers the page behind it on purpose
-        page.fill('#tableTitle', 'layout ' + size)
-        page.select_option('#maxPlayers', '6')
-        click('#createTableForm button[type=submit]')
-        page.wait_for_url('**/table/**', timeout=20000)
-        page.wait_for_function('() => typeof currentTableState !== "undefined" && currentTableState', timeout=20000)
-        for i in range(5):
-            click('#addBotBtn')
-            page.wait_for_function(f'() => currentTableState.players.length === {i + 2}', timeout=20000)
-        check('table')
-        click('#startHandBtn')
-        page.wait_for_function('() => document.querySelectorAll("#myCards > *").length === 2', timeout=20000)
-        page.wait_for_function('() => { const a = document.querySelector("#actionButtons");'
-                               ' return a && getComputedStyle(a).display !== "none" && a.getBoundingClientRect().height > 0; }',
-                               timeout=60000)
-        check('my_turn', extra=[('L3', IN_VIEW_JS), ('L4', SEATS_JS)])
+        click = _enter_table(page, check, size, seats, title)
+        extra = [('L3', IN_VIEW_JS, None), ('L4', SEATS_JS, seats)] if full else []
+        check('my_turn', extra=extra)
+        if not whole:
+            return found, errors
+        # L1n: a notice on screen at my turn
+        page.evaluate(NOTICE_JS)
+        found['my_turn']['L1n'] = page.evaluate(COVERED_JS, None)
+        page.evaluate(NOTICE_OFF_JS)
+        # L3b: bet panel open
+        for opener in ('#raiseBtn', '#betBtn'):
+            if page.is_visible(opener):
+                click(opener)
+                page.wait_for_timeout(400)
+                _shot(page, f'{size}_{seats}', 'bet_panel')
+                found['my_turn']['L3b'] = (page.evaluate(BET_PANEL_JS) if full else []) + page.evaluate(COVERED_JS, '#betInputArea')
+                if page.is_visible('#cancelBetBtn'):
+                    click('#cancelBetBtn')
+                break
+        # L8: the HTML title, on the table page and in the lobby list
+        found['my_turn']['L8'] = page.evaluate("""() => {
+            const out = [];
+            if (window.__x) out.push('table page ran the title');
+            if ([...document.querySelectorAll('img[src="x"]')].length) out.push('table page made an <img> from the title');
+            return out; }""")
+        # a different visitor in its own context: a second tab of the seated player would move that player's
+        # session to the lobby and stall the hand (seen on the first run of this test)
+        other = browser.new_context(viewport={'width': 1280, 'height': 800})
+        lobby = other.new_page()
+        lobby.on('pageerror', lambda e: errors.append('lobby: ' + str(e)))
+        lobby.goto(BASE + '/')
+        lobby.fill('#nickname', 'look' + uuid.uuid4().hex[:8])
+        lobby.locator('#joinBtn').dispatch_event('click')
+        lobby.wait_for_url('**/lobby', timeout=20000)
+        lobby.wait_for_timeout(2500)
+        found['my_turn']['L8'] += lobby.evaluate("""(t) => {
+            const out = [];
+            if (window.__x) out.push('lobby ran the title');
+            if ([...document.querySelectorAll('img[src="x"]')].length) out.push('lobby made an <img> from the title');
+            if (!document.body.innerText.includes(t)) out.push('lobby does not show the title as text');
+            return out; }""", XSS_TITLE)
+        other.close()
+        # L7: play the hand to its end
+        deadline = time.time() + 90
+        while time.time() < deadline and page.evaluate('() => window.__handsEnded') == 0:
+            for btn in ('#checkBtn', '#callBtn'):
+                if page.is_visible(btn):
+                    click(btn)
+                    break
+            page.wait_for_timeout(300)
+        found['my_turn']['hand_ended'] = page.evaluate('() => window.__handsEnded')
     finally:
         ctx.close()
     return found, errors
@@ -225,15 +359,15 @@ def _walk(browser, size):
 def _failures(found, errors):
     bad = []
     for name, f in found.items():
-        if f['L1']:
-            bad.append(f'{name} L1 {f["L1"][:6]}')
+        for key in ('L1', 'L1n', 'L3', 'L3b', 'L4', 'L8'):
+            if f.get(key):
+                bad.append(f'{name} {key} {f[key][:6]}')
         if f['L2'] > 1:
             bad.append(f'{name} L2 page {f["L2"]} px wider than the view')
         if f['L6'] > 3600:
             bad.append(f'{name} L6 music player {int(f["L6"])} px^2 (> 60x60)')
-        for key in ('L3', 'L4'):
-            if f.get(key):
-                bad.append(f'{name} {key} {f[key]}')
+        if 'hand_ended' in f and not f['hand_ended']:
+            bad.append(f'{name} L7 the hand did not end within 90 s')
     if errors:
         bad.append(f'L7 page errors {errors[:3]}')
     return bad
@@ -245,3 +379,60 @@ def test_layout(server, browser, size):
     assert set(found) == {'start', 'lobby', 'create', 'table', 'my_turn'}, f'walk stopped early: {list(found)}'
     bad = _failures(found, errors)
     assert not bad, '\n'.join(bad)
+
+
+@pytest.mark.parametrize('seats', [2, 4, 9])
+@pytest.mark.parametrize('size', list(FULL))
+def test_seat_counts(server, browser, size, seats):
+    found, errors = _walk(browser, size, seats=seats, whole=False)
+    assert 'my_turn' in found, f'walk stopped early: {list(found)}'
+    bad = _failures({'my_turn': found['my_turn']}, errors)
+    assert not bad, '\n'.join(bad)
+
+
+CONTROL_HTML = """<html><body style="margin:0">
+<div id="communityCards" style="position:absolute;top:100px;left:100px;width:300px;height:80px"></div>
+<div id="potAmount" style="position:absolute;top:200px;left:200px;width:80px;height:20px">100</div>
+<div id="myCards" style="position:absolute;top:600px;left:100px;display:flex;gap:8px">
+  <div style="width:60px;height:84px;background:#fff">A</div><div style="width:60px;height:84px;background:#fff">K</div></div>
+<button id="b1" style="position:absolute;top:300px;left:100px;width:120px;height:40px">go</button>
+<div id="wrap" style="position:absolute;top:400px;left:100px;padding:10px"><button id="round" style="width:32px;height:32px;border-radius:9999px;border:0;clip-path:circle(40%%)">+</button></div>
+%s
+</body></html>"""
+BAR = '<div id="bar" style="position:fixed;left:0;right:0;top:650px;height:120px;background:#000"></div>'
+# covers the button's left part but not its centre: a centre-only probe would pass this
+SLIVER = '<div id="sliver" style="position:absolute;top:300px;left:100px;width:40px;height:40px;background:#000"></div>'
+
+
+def test_l3_cover_check_can_fail(browser):
+    """Controls for the cover half of L3: a fixed bar over the cards must be reported, no bar must read clean."""
+    ctx = browser.new_context(viewport={'width': 800, 'height': 800})
+    page = ctx.new_page()
+    try:
+        page.set_content(CONTROL_HTML % BAR)
+        covered = page.evaluate(IN_VIEW_JS)
+        page.set_content(CONTROL_HTML % '')
+        clean = page.evaluate(IN_VIEW_JS)
+    finally:
+        ctx.close()
+    assert any('my card 0 covered' in f and '#bar' in f for f in covered), covered
+    assert any('my card 1 covered' in f for f in covered), covered
+    assert clean == [], clean
+
+
+def test_l1_corner_probe_can_fail(browser):
+    """Controls for L1: a block over a button's edge (centre still free) must be reported; nothing over it reads clean;
+    a round button inside a padded parent reads clean (its box corners fall outside the circle, onto the parent;
+    clip-path makes that certain, as sub-pixel placement did on the real 1366x768 dialog)."""
+    ctx = browser.new_context(viewport={'width': 800, 'height': 800})
+    page = ctx.new_page()
+    try:
+        page.set_content(CONTROL_HTML % SLIVER)
+        covered = page.evaluate(COVERED_JS, None)
+        page.set_content(CONTROL_HTML % '')
+        clean = page.evaluate(COVERED_JS, None)
+    finally:
+        ctx.close()
+    assert any(f.startswith('#b1 covered') and '#sliver' in f for f in covered), covered
+    assert not any(f.startswith('#round') for f in covered), covered   # a round button is not 'covered' by its parent
+    assert clean == [], clean
