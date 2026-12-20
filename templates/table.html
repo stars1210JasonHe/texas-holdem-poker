@@ -55,6 +55,7 @@
 .tp-btn.danger { color: var(--t-fold); }
 
 .tp-stage { position: relative; flex: 1 1 0; min-height: 0; }
+.tp-stage > #notifications { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 40; }
 .tp-felt {
     position: absolute; top: 44px; bottom: 44px; left: 90px; right: 90px;
     border-radius: 50%;
@@ -79,7 +80,7 @@
 }
 #botThinking.on { opacity: 1; }
 
-#playersArea { position: absolute; inset: -10px; pointer-events: none; }
+#playersArea { position: absolute; inset: -10px; pointer-events: none; --seat-pad-x: 0px; --seat-pad-y: 0px; }
 #playersArea > .tp-seat { pointer-events: auto; }
 .tp-seat {
     position: absolute; width: var(--seat-w); transform: translate(-50%, -50%);
@@ -164,6 +165,8 @@
     .tp { --cw: 40px; --cw-hero: 56px; --seat-w: 104px; }
     .tp-main { padding: 0 6px var(--bar-h); }
     .tp-felt { left: 50px; right: 50px; top: 40px; bottom: 40px; border-width: 7px; }
+    /* phone: the seat area is the whole stage (wider than the felt); centres stay half a seat inside it */
+    #playersArea { left: -57px; right: -57px; top: -47px; bottom: -47px; --seat-pad-x: calc(var(--seat-w) / 2 + 3px); --seat-pad-y: 36px; }
     #communityCards { gap: 4px; }
     .tp-seat { padding: 4px 6px 5px; font-size: .7rem; border-radius: 10px; }
     .tp-seat .st { display: none; }
@@ -288,6 +291,11 @@
 <script src="/static/js/preflop_equity_nlhe.js"></script>
 <script src="/static/js/hand_analysis.js"></script>
 <script>
+    // 提示条放进牌桌区域顶端：它在页面顶栏下方居中，会压在手机上的「添加机器人 / 离开牌桌」上
+    (function () {
+        const stage = document.querySelector('.tp-stage'), box = document.getElementById('notifications');
+        if (stage && box) stage.appendChild(box);
+    })();
     // Player-controlled strings (nicknames) must never reach innerHTML unescaped.
     function esc(text) {
         return String(text == null ? '' : text)
@@ -1633,11 +1641,40 @@
         }
     }
 
-    // 座位围成椭圆：我在正下方，其余按顺序顺时针排开。返回座位中心在椭圆上的百分比位置。
+    // 座位围成椭圆：我在正下方，其余按顺序顺时针排开。返回 (u, v)：-1..1，(0, 1) 是正下方。
+    // 宽屏按椭圆等角排开；手机太窄，等角排开时 4 座的左右座位压在公共牌上、9 座互相重叠，
+    // 所以手机按人数查表：左右两侧的座位避开公共牌那一行，上排和下排各自留出一个座位宽。
+    const PHONE_SEATS = {
+        1: [[0, 1]],
+        2: [[0, 1], [0, -1]],
+        3: [[0, 1], [-1, -0.5], [1, -0.5]],
+        4: [[0, 1], [-1, 0.5], [0, -1], [1, 0.5]],
+        5: [[0, 1], [-1, 0.5], [-0.6, -1], [0.6, -1], [1, 0.5]],
+        6: [[0, 1], [-1, 0.5], [-1, -0.5], [0, -1], [1, -0.5], [1, 0.5]],
+        7: [[0, 1], [-1, 0.65], [-1, -0.4], [-0.55, -1], [0.55, -1], [1, -0.4], [1, 0.65]],
+        8: [[0, 1], [-0.85, 0.85], [-1, 0.3], [-1, -0.45], [-0.45, -1], [0.45, -1], [1, -0.45], [1, 0.3]],
+        9: [[0, 1], [-0.85, 0.85], [-1, 0.3], [-1, -0.45], [-0.45, -1], [0.45, -1], [1, -0.45], [1, 0.3], [0.85, 0.85]],
+    };
+    const phoneQuery = window.matchMedia('(max-width: 700px)');
+
     function seatPosition(index, count) {
+        if (phoneQuery.matches) {
+            const table = PHONE_SEATS[Math.min(count, 9)] || PHONE_SEATS[9];
+            const [u, v] = table[index % table.length];
+            return { u, v };
+        }
         const angle = Math.PI / 2 + (2 * Math.PI * index) / count;   // 屏幕坐标：向下为 +y
-        return { x: 50 + 50 * Math.cos(angle), y: 50 + 50 * Math.sin(angle), dx: Math.cos(angle), dy: Math.sin(angle) };
+        return { u: Math.cos(angle), v: Math.sin(angle) };
     }
+
+    // 窗口宽度越过手机断点时重画座位
+    let lastPhoneLayout = phoneQuery.matches;
+    phoneQuery.addEventListener('change', () => {
+        if (phoneQuery.matches !== lastPhoneLayout && currentTableState && currentTableState.players) {
+            lastPhoneLayout = phoneQuery.matches;
+            displayPlayers(currentTableState.players);
+        }
+    });
 
     function displayPlayers(players) {
         const container = document.getElementById('playersArea');
@@ -1658,8 +1695,8 @@
             const seat = document.createElement('div');
             seat.className = 'tp-seat' + (isMe ? ' me' : '') + (isActing ? ' acting' : '') + (out ? ' out' : '');
             seat.setAttribute('data-seat', String((i - meIndex + count) % count));
-            seat.style.left = pos.x + '%';
-            seat.style.top = pos.y + '%';
+            seat.style.left = `calc(50% + ${pos.u.toFixed(3)} * (50% - var(--seat-pad-x)))`;
+            seat.style.top = `calc(50% + ${pos.v.toFixed(3)} * (50% - var(--seat-pad-y)))`;
 
             // 还需跟注的金额（仅对仍在局中的玩家有意义）
             const needCall = (player.status === 'playing' && stage !== 'waiting')
@@ -1673,7 +1710,7 @@
 
             // 下注筹码放在座位朝桌子中心的一侧
             const bet = (player.current_bet || 0) > 0
-                ? `<span class="bet" style="margin-left:calc(var(--seat-w) * ${(-pos.dx * 0.5).toFixed(2)} + ${(-pos.dx * 22).toFixed(0)}px);margin-top:${(-pos.dy * 46).toFixed(0)}px">$${player.current_bet}</span>`
+                ? `<span class="bet" style="margin-left:calc(var(--seat-w) * ${(-pos.u * 0.5).toFixed(2)} + ${(-pos.u * 22).toFixed(0)}px);margin-top:${(-pos.v * 46).toFixed(0)}px">$${player.current_bet}</span>`
                 : '';
 
             seat.innerHTML = `
