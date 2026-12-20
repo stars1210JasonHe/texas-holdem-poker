@@ -9,7 +9,9 @@ docs/frontend/EXPECTED_LAYOUT.md for the readings taken there.
       the controls inside #createTableForm are checked.
   L2  no sideways scrolling: documentElement.scrollWidth <= innerWidth + 1.
   L3  at my turn, with the page at the top, my two cards, the board, the pot and the visible action buttons are all
-      inside the viewport (nothing to scroll for).
+      inside the viewport (nothing to scroll for), and nothing (a fixed action bar, say) sits on top of my cards
+      or the pot: elementFromPoint at each one's centre and inner corners lands inside it. Controls for that half:
+      test_l3_cover_check_can_fail.
   L4  six seats sit around the board: the seat boxes do not overlap each other or the board, and the board's centre
       lies inside the box spanned by the seat centres, with seats both above and below the board's centre.
       Seats = [data-seat] elements, or the children of #playersArea when the page has none.
@@ -140,6 +142,25 @@ IN_VIEW_JS = r"""() => {
     if (r.top < 0 || r.left < 0 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5)
       out.push(`${id} outside view (top ${Math.round(r.top)} bottom ${Math.round(r.bottom)} of ${innerHeight})`);
   }
+  // Inside the view is not enough: a fixed action bar can sit on top of the cards (found by eye, 2026-12-20).
+  // Each of my cards and the pot must be the topmost thing at its centre and at its four inner corners.
+  const tops = [...document.querySelectorAll('#myCards > *')].map((c, i) => ['my card ' + i, c, document.querySelector('#myCards')]);
+  const pot = document.querySelector('#potAmount');
+  if (pot) tops.push(['#potAmount', pot, pot]);
+  for (const [name, el, owner] of tops) {
+    const r = el.getBoundingClientRect();
+    const pts = [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]];
+    for (const [fx, fy] of pts) {
+      const x = r.left + r.width * fx, y = r.top + r.height * fy;
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;   // reported above as outside view
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !owner.contains(hit)) {
+        const by = hit ? (hit.id ? '#' + hit.id : hit.tagName.toLowerCase() + '.' + (hit.className || '').toString().split(' ')[0]) : 'nothing';
+        out.push(`${name} covered at (${fx},${fy}) by ${by}`);
+        break;
+      }
+    }
+  }
   return out;
 }"""
 
@@ -245,3 +266,29 @@ def test_layout(server, browser, size):
     assert set(found) == {'start', 'lobby', 'create', 'table', 'my_turn'}, f'walk stopped early: {list(found)}'
     bad = _failures(found, errors)
     assert not bad, '\n'.join(bad)
+
+
+CONTROL_HTML = """<html><body style="margin:0">
+<div id="communityCards" style="position:absolute;top:100px;left:100px;width:300px;height:80px"></div>
+<div id="potAmount" style="position:absolute;top:200px;left:200px;width:80px;height:20px">100</div>
+<div id="myCards" style="position:absolute;top:600px;left:100px;display:flex;gap:8px">
+  <div style="width:60px;height:84px;background:#fff">A</div><div style="width:60px;height:84px;background:#fff">K</div></div>
+%s
+</body></html>"""
+BAR = '<div id="bar" style="position:fixed;left:0;right:0;top:650px;height:120px;background:#000"></div>'
+
+
+def test_l3_cover_check_can_fail(browser):
+    """Controls for the cover half of L3: a fixed bar over the cards must be reported, no bar must read clean."""
+    ctx = browser.new_context(viewport={'width': 800, 'height': 800})
+    page = ctx.new_page()
+    try:
+        page.set_content(CONTROL_HTML % BAR)
+        covered = page.evaluate(IN_VIEW_JS)
+        page.set_content(CONTROL_HTML % '')
+        clean = page.evaluate(IN_VIEW_JS)
+    finally:
+        ctx.close()
+    assert any('my card 0 covered' in f and '#bar' in f for f in covered), covered
+    assert any('my card 1 covered' in f for f in covered), covered
+    assert clean == [], clean
