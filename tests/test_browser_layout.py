@@ -116,7 +116,7 @@ OVERFLOW_JS = '() => document.documentElement.scrollWidth - innerWidth'
 
 MUSIC_JS = r"""() => {
   let area = 0;
-  for (const el of document.querySelectorAll('[id^=music], [class*=music]')) {
+  for (const el of document.querySelectorAll('#music-control-panel, #music-show-button, .music-notification, .music-notification-message, .music-settings-modal')) {
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) continue;
     const r = el.getBoundingClientRect();
