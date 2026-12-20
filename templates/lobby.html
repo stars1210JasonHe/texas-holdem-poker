@@ -60,9 +60,9 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <!-- 大厅标题和状态 -->
         <div class="bg-gray-800 rounded-xl p-6 mb-8 border border-gray-700">
-            <div class="flex justify-between items-center mb-4">
+            <div class="flex flex-wrap justify-between items-center gap-4 mb-4">
                 <div>
-                    <h1 class="text-3xl font-bold text-white">🎰 <span data-i18n="游戏大厅">游戏大厅</span></h1>
+                    <h1 class="text-2xl sm:text-3xl font-bold text-white"><span data-i18n="游戏大厅">游戏大厅</span></h1>
                     <p class="text-gray-300 mt-2" data-i18n="选择一个房间开始游戏，或创建新房间">选择一个房间开始游戏，或创建新房间</p>
                 </div>
                 <div class="text-right flex items-center gap-6">
@@ -76,24 +76,24 @@
                         class="bg-gray-700 hover:bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg transition duration-200"
                         title="切换语言 / Switch Language"
                     >
-                        🌐 <span id="langSwitchLabel">中文</span>
+                        <span id="langSwitchLabel">中文</span>
                     </button>
                 </div>
             </div>
             
             <!-- 快速操作按钮 -->
-            <div class="flex space-x-4">
+            <div class="flex flex-wrap gap-3">
                 <button 
                     id="createTableBtn"
                     class="bg-green-600 hover:bg-green-700 text-white font-semibold py-2 px-6 rounded-lg transition duration-200 transform hover:scale-105"
                 >
-                    🆕 <span data-i18n="创建房间">创建房间</span>
+                    <span data-i18n="创建房间">创建房间</span>
                 </button>
                 <button 
                     id="refreshBtn"
                     class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-6 rounded-lg transition duration-200"
                 >
-                    🔄 <span data-i18n="刷新列表">刷新列表</span>
+                    <span data-i18n="刷新列表">刷新列表</span>
                 </button>
             </div>
         </div>
@@ -101,7 +101,7 @@
         <!-- 房间列表 -->
         <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
             <div class="flex justify-between items-center mb-6">
-                <h2 class="text-xl font-semibold text-white">📋 <span data-i18n="房间列表">房间列表</span></h2>
+                <h2 class="text-xl font-semibold text-white"><span data-i18n="房间列表">房间列表</span></h2>
                 <div class="text-sm text-gray-400" id="tableCount">0 <span data-i18n="个房间">个房间</span></div>
             </div>
 
@@ -109,7 +109,7 @@
             <div id="tableList" class="space-y-4">
                 <!-- 空状态 -->
                 <div id="emptyState" class="text-center py-12">
-                    <div class="text-6xl mb-4">🃏</div>
+                    <div class="text-5xl mb-4" style="color: var(--accent);">&spades;</div>
                     <h3 class="text-xl font-semibold text-white mb-2" data-i18n="暂无房间">暂无房间</h3>
                     <p class="text-gray-400 mb-6" data-i18n="成为第一个创建房间的玩家吧！">成为第一个创建房间的玩家吧！</p>
                     <button 
@@ -129,7 +129,7 @@
     <div class="min-h-screen flex items-center justify-center p-4">
         <div class="bg-gray-800 rounded-xl p-4 sm:p-6 max-w-md w-full border border-gray-700 max-h-[90vh] overflow-y-auto relative">
         <div class="flex justify-between items-center mb-4 sm:mb-6">
-            <h3 class="text-lg sm:text-xl font-semibold text-white">🆕 <span data-i18n="创建新房间">创建新房间</span></h3>
+            <h3 class="text-lg sm:text-xl font-semibold text-white"><span data-i18n="创建新房间">创建新房间</span></h3>
             <button id="closeModalBtn" class="text-gray-400 hover:text-white text-2xl">&times;</button>
         </div>
 
@@ -155,21 +155,21 @@
                     <label class="cursor-pointer">
                         <input type="radio" name="variant" value="nlhe" id="variantNlhe" checked class="sr-only peer">
                         <div class="bg-gray-700 border-2 border-gray-600 rounded-lg p-2 sm:p-3 peer-checked:border-blue-500 peer-checked:bg-blue-900/30 hover:border-gray-500 transition-colors">
-                            <div class="text-white font-medium text-sm sm:text-base">🂡 <span data-i18n="德州扑克（标准）">德州扑克（标准）</span></div>
+                            <div class="text-white font-medium text-sm sm:text-base"><span data-i18n="德州扑克（标准）">德州扑克（标准）</span></div>
                             <div class="text-gray-400 text-xs" data-i18n="52张牌，大小盲">52张牌，大小盲</div>
                         </div>
                     </label>
                     <label class="cursor-pointer">
                         <input type="radio" name="variant" value="short_deck" id="variantShortDeck" class="sr-only peer">
                         <div class="bg-gray-700 border-2 border-gray-600 rounded-lg p-2 sm:p-3 peer-checked:border-purple-500 peer-checked:bg-purple-900/30 hover:border-gray-500 transition-colors">
-                            <div class="text-white font-medium text-sm sm:text-base">🃏 <span data-i18n="短牌（6+）">短牌（6+）</span></div>
+                            <div class="text-white font-medium text-sm sm:text-base"><span data-i18n="短牌（6+）">短牌（6+）</span></div>
                             <div class="text-gray-400 text-xs" data-i18n="36张牌，前注+按钮盲">36张牌，前注+按钮盲</div>
                         </div>
                     </label>
                     <label class="cursor-pointer">
                         <input type="radio" name="variant" value="plo" id="variantPlo" class="sr-only peer">
                         <div class="bg-gray-700 border-2 border-gray-600 rounded-lg p-2 sm:p-3 peer-checked:border-green-500 peer-checked:bg-green-900/30 hover:border-gray-500 transition-colors">
-                            <div class="text-white font-medium text-sm sm:text-base">🂠 <span data-i18n="底池限注奥马哈">底池限注奥马哈</span></div>
+                            <div class="text-white font-medium text-sm sm:text-base"><span data-i18n="底池限注奥马哈">底池限注奥马哈</span></div>
                             <div class="text-gray-400 text-xs" data-i18n="52张牌，4张底牌（2+3），底池限注">52张牌，4张底牌（2+3），底池限注</div>
                         </div>
                     </label>
@@ -205,14 +205,14 @@
                     <label class="cursor-pointer">
                         <input type="radio" name="gameMode" value="blinds" checked class="sr-only peer">
                         <div class="bg-gray-700 border-2 border-gray-600 rounded-lg p-2 sm:p-3 peer-checked:border-blue-500 peer-checked:bg-blue-900/30 hover:border-gray-500 transition-colors">
-                            <div class="text-white font-medium text-sm sm:text-base">🎯 <span data-i18n="盲注模式">盲注模式</span></div>
+                            <div class="text-white font-medium text-sm sm:text-base"><span data-i18n="盲注模式">盲注模式</span></div>
                             <div class="text-gray-400 text-xs">传统模式</div>
                         </div>
                     </label>
                     <label class="cursor-pointer">
                         <input type="radio" name="gameMode" value="ante" class="sr-only peer">
                         <div class="bg-gray-700 border-2 border-gray-600 rounded-lg p-2 sm:p-3 peer-checked:border-green-500 peer-checked:bg-green-900/30 hover:border-gray-500 transition-colors">
-                            <div class="text-white font-medium text-sm sm:text-base">⚖️ <span data-i18n="按比例下注">按比例下注</span></div>
+                            <div class="text-white font-medium text-sm sm:text-base"><span data-i18n="按比例下注">按比例下注</span></div>
                             <div class="text-gray-400 text-xs">所有人平等</div>
                         </div>
                     </label>
@@ -279,11 +279,11 @@
                         class="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 text-white"
                         required
                     >
-                        <option value="500">💰 500</option>
-                        <option value="1000" selected>💰 1,000</option>
-                        <option value="2000">💰 2,000</option>
-                        <option value="5000">💰 5,000</option>
-                        <option value="10000">💰 10,000</option>
+                        <option value="500">500</option>
+                        <option value="1000" selected>1,000</option>
+                        <option value="2000">2,000</option>
+                        <option value="5000">5,000</option>
+                        <option value="10000">10,000</option>
                     </select>
                 </div>
                 <div>
@@ -306,7 +306,7 @@
             <div class="bg-gray-700 rounded-lg p-2 sm:p-3">
                 <label class="flex items-center space-x-2 cursor-pointer">
                     <input type="checkbox" id="tournamentMode" name="tournament" class="w-4 h-4">
-                    <span class="text-white font-medium text-sm sm:text-base">🏆 <span data-i18n="锦标赛（单桌 Sit &amp; Go）">锦标赛（单桌 Sit &amp; Go）</span></span>
+                    <span class="text-white font-medium text-sm sm:text-base"><span data-i18n="锦标赛（单桌 Sit &amp; Go）">锦标赛（单桌 Sit &amp; Go）</span></span>
                 </label>
                 <div class="text-xs text-gray-400 mt-1" data-i18n="固定起始筹码，每隔N手升盲，输光淘汰，最后一人夺冠">固定起始筹码，每隔N手升盲，输光淘汰，最后一人夺冠</div>
                 <div id="tournamentSettings" class="hidden mt-2 space-y-2">
@@ -326,7 +326,7 @@
             </div>
 
             <div>
-                <label class="block text-sm font-medium text-gray-300 mb-2 sm:mb-3">🤖 <span data-i18n="添加机器人">添加机器人</span></label>
+                <label class="block text-sm font-medium text-gray-300 mb-2 sm:mb-3"><span data-i18n="添加机器人">添加机器人</span></label>
                 <div class="space-y-2 sm:space-y-3">
                     <div class="flex items-center justify-between bg-gray-700 rounded-lg p-2 sm:p-3">
                         <div class="flex-1 min-w-0">
@@ -788,7 +788,7 @@
         if (!tables || tables.length === 0) {
             tableList.innerHTML = `
                 <div class="text-center py-8 text-gray-400">
-                    <div class="text-4xl mb-4">🃏</div>
+                    <div class="text-4xl mb-4" style="color: var(--accent);">&spades;</div>
                     <p class="text-lg">${I18N.t('暂无活跃房间')}</p>
                     <p class="text-sm mt-2">${I18N.t('创建一个新房间开始游戏吧！')}</p>
                 </div>
@@ -825,7 +825,7 @@
                 <div class="flex justify-between items-start mb-3">
                     <div>
                         <h3 class="text-lg font-semibold text-white">${escapeHtml(table.title)}
-                            ${table.tournament ? `<span class="ml-1 px-2 py-0.5 text-xs rounded bg-yellow-700 text-white">🏆 ${I18N.t('锦标赛')}</span>` : ''}
+                            ${table.tournament ? `<span class="ml-1 px-2 py-0.5 text-xs rounded bg-yellow-700 text-white">${I18N.t('锦标赛')}</span>` : ''}
                             ${table.max_players === 2 ? `<span class="ml-1 px-2 py-0.5 text-xs rounded bg-purple-700 text-white">🆚 ${I18N.t('单挑')}</span>` : ''}</h3>
                         <p class="text-sm text-gray-400">${I18N.t('创建者: {0}', escapeHtml(table.created_by))}${isCreator ? ` <span class="text-yellow-400">${I18N.t('(我)')}</span>` : ''}</p>
                     </div>
@@ -838,8 +838,8 @@
                 
                 <div class="grid grid-cols-2 gap-4 text-sm text-gray-300 mb-4">
                     <div>
-                        ${table.variant === 'short_deck' ? `<span class="text-purple-300">🃏 ${I18N.t('短牌（6+）')} · ${I18N.t(table.straight_beats_trips ? '顺子 > 三条' : '三条 > 顺子')}</span><br>` : ''}
-                        ${table.variant === 'plo' ? `<span class="text-green-300">🂠 ${I18N.t('底池限注奥马哈')}</span><br>` : ''}
+                        ${table.variant === 'short_deck' ? `<span class="text-purple-300">${I18N.t('短牌（6+）')} · ${I18N.t(table.straight_beats_trips ? '顺子 > 三条' : '三条 > 顺子')}</span><br>` : ''}
+                        ${table.variant === 'plo' ? `<span class="text-green-300">${I18N.t('底池限注奥马哈')}</span><br>` : ''}
                         <span class="text-gray-500">${table.game_mode === 'ante' ? I18N.t('模式:') : I18N.t('盲注:')}</span>
                         <span class="text-white">
                             ${table.game_mode === 'ante' 

@@ -629,3 +629,50 @@
     transform: scale(0.8);
     pointer-events: none;
 } 
+/* Collapsed to one icon in the top bar (owner's choice 2026-12-20). Applies when the page has #navMusicSlot. */
+.music-show-button.in-nav {
+    position: static;
+    display: inline-flex;
+    z-index: auto;
+}
+.music-show-button.in-nav .show-music-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+    background: var(--surface-2, #1f2835);
+    border: 1px solid var(--border, #2a3443);
+    box-shadow: none;
+    backdrop-filter: none;
+}
+.music-show-button.in-nav .show-music-btn:hover,
+.music-show-button.in-nav.open .show-music-btn {
+    border-color: var(--accent, #d4a943);
+    transform: none;
+}
+.music-show-button.in-nav.music-attention .show-music-btn {
+    animation: musicAttention 1.6s ease-in-out infinite;
+}
+@keyframes musicAttention {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(212, 169, 67, 0.6); }
+    50% { box-shadow: 0 0 0 6px rgba(212, 169, 67, 0); }
+}
+/* The open panel hangs under the top bar, right-aligned, never wider than the screen. */
+body.music-in-nav .music-control-panel {
+    top: 68px !important;
+    right: 12px !important;
+    left: auto !important;
+    bottom: auto !important;
+    max-width: calc(100vw - 24px);
+    background: var(--surface, #171e28);
+    border-color: var(--border, #2a3443);
+}
+body.music-in-nav .music-control-panel:hover {
+    transform: none;
+}
+@media (max-width: 480px) {
+    body.music-in-nav .music-control-panel {
+        left: 8px !important;
+        right: 8px !important;
+        width: auto;
+    }
+}
