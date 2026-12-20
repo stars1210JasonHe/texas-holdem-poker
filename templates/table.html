@@ -12,17 +12,17 @@
     --t-surface2: var(--surface-2, #1f2835);
     --t-border: var(--border, #2a3443);
     --t-text: var(--text, #e6edf3);
-    --t-dim: var(--text-dim, #8b98a9);
+    --t-dim: var(--muted, #8b98a9);
     --t-felt1: var(--felt-1, #1f5f46);
     --t-felt2: var(--felt-2, #123d2e);
     --t-rail: var(--rail, #0b0f14);
-    --t-gold: var(--gold, #d4a943);
-    --t-fold: var(--danger, #e5484d);
-    --t-call: var(--ok, #30a46c);
-    --t-raise: var(--warn, #f59e0b);
+    --t-gold: var(--accent, #d4a943);
+    --t-fold: var(--fold, #e5484d);
+    --t-call: var(--call, #30a46c);
+    --t-raise: var(--raise, #f59e0b);
     --t-allin: var(--allin, #8e4ec6);
     --t-face: var(--card-face, #f8fafc);
-    --t-red: var(--card-red, #e5484d);
+    --t-red: var(--suit-red, #e5484d);
     --cw: 62px;            /* card width on the board */
     --cw-hero: 72px;       /* card width in my hand */
     --seat-w: 150px;
@@ -70,11 +70,8 @@
 .tp-pot small { color: var(--t-dim); font-weight: 500; margin-right: 6px; font-size: .75rem; }
 #communityCards { display: flex; justify-content: center; gap: 8px; }
 #communityCards > div { display: block; }
-.tp-slot {
-    width: var(--cw); height: calc(var(--cw) * 1.4); border-radius: 8px;
-    border: 1.5px dashed rgba(230,237,243,.28); background: rgba(0,0,0,.14);
-}
-.tp-slot span { display: none; }
+.poker-card-slot { background: rgba(0,0,0,.14); }
+.poker-card-slot span { display: none; }
 #botThinking {
     pointer-events: none; font-size: .78rem; color: var(--t-dim); min-height: 1.1rem;
     background: rgba(11,15,20,.55); border-radius: 999px; padding: 2px 12px; opacity: 0; transition: opacity .2s;
@@ -121,9 +118,6 @@
 #myCards { display: flex; gap: 8px; min-width: calc(var(--cw-hero) * 2 + 8px); justify-content: center; }
 #myCards .poker-card { width: var(--cw-hero); height: calc(var(--cw-hero) * 1.4); font-size: calc(var(--cw-hero) * .27); }
 #communityCards .poker-card { width: var(--cw); height: calc(var(--cw) * 1.4); font-size: calc(var(--cw) * .27); }
-.tp .poker-card { background: var(--t-face); border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
-.tp .card-suit-red { color: var(--t-red); }
-.tp .card-suit-black { color: #0f141b; }
 
 .tp-vote { flex: none; background: var(--t-surface); border: 1px solid var(--t-gold); border-radius: 12px; padding: 10px 14px; margin-bottom: 6px; }
 .tp-vote h3 { margin: 0 0 4px; font-size: .9rem; font-weight: 700; }
@@ -164,12 +158,11 @@
 .tp-card h3 { color: var(--t-text); font-size: .9rem; font-weight: 700; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
 .tp-card .tp-btn { padding: 3px 10px; font-size: .75rem; }
 #handAnalysisPanel { background: var(--t-surface); border-color: var(--t-border); }
-#notifications { pointer-events: none; top: auto; right: auto; left: 12px; bottom: calc(var(--bar-h) + 10px); max-width: min(300px, 42vw); }
 
 @media (min-width: 900px) { .tp-more { grid-template-columns: 1fr 1fr; } .tp-more .wide { grid-column: 1 / -1; } }
 @media (max-width: 700px) {
     .tp { --cw: 40px; --cw-hero: 56px; --seat-w: 104px; }
-    .tp-main { padding: 0 6px; }
+    .tp-main { padding: 0 6px var(--bar-h); }
     .tp-felt { left: 50px; right: 50px; top: 40px; bottom: 40px; border-width: 7px; }
     #communityCards { gap: 4px; }
     .tp-seat { padding: 4px 6px 5px; font-size: .7rem; border-radius: 10px; }
@@ -1559,18 +1552,18 @@
         const blindInfo = document.getElementById('blindInfo');
         
         if (tableVariant().name === 'plo') {
-            gameModeInfo.innerHTML = `🂠 ${I18N.t('底池限注奥马哈')} · ${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
+            gameModeInfo.innerHTML = `${I18N.t('底池限注奥马哈')} · ${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
         } else if (tableVariant().forced_bets === 'ante_button_blind') {
-            gameModeInfo.innerHTML = `🃏 ${I18N.t('短牌（6+）')} · ${I18N.t(tableVariant().straight_beats_trips ? '顺子 > 三条' : '三条 > 顺子')} · ${I18N.t('前注/按钮盲:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
+            gameModeInfo.innerHTML = `${I18N.t('短牌（6+）')} · ${I18N.t(tableVariant().straight_beats_trips ? '顺子 > 三条' : '三条 > 顺子')} · ${I18N.t('前注/按钮盲:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
         } else if (currentTableState.game_mode === 'ante') {
             const antePercentage = (currentTableState.ante_percentage * 100).toFixed(1);
-            gameModeInfo.innerHTML = `⚖️ ${I18N.t('按比例:')} <span id="blindInfo">${antePercentage}%</span>`;
+            gameModeInfo.innerHTML = `${I18N.t('按比例:')} <span id="blindInfo">${antePercentage}%</span>`;
         } else {
-            gameModeInfo.innerHTML = `🎯 ${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
+            gameModeInfo.innerHTML = `${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
         }
         const tour = currentTableState.tournament;
         if (tour) {
-            let lvl = `🏆 ${I18N.t('锦标赛')} · ${I18N.t('级别 {0}', tour.level)}`;
+            let lvl = `${I18N.t('锦标赛')} · ${I18N.t('级别 {0}', tour.level)}`;
             if (tour.next_blinds && tour.hands_left_in_level !== null) {
                 lvl += ` · ${I18N.t('{0} 手后升至 {1}', tour.hands_left_in_level, tour.next_blinds[0] + '/' + tour.next_blinds[1])}`;
             }
@@ -1578,7 +1571,7 @@
             gameModeInfo.innerHTML = `<span id="tournamentInfo">${lvl}</span> | ` + gameModeInfo.innerHTML;
         }
         if (currentTableState.max_players === 2) {
-            gameModeInfo.innerHTML = `<span id="headsUpBadge">🆚 ${I18N.t('单挑')}</span> | ` + gameModeInfo.innerHTML;
+            gameModeInfo.innerHTML = `<span id="headsUpBadge">${I18N.t('单挑')}</span> | ` + gameModeInfo.innerHTML;
         }
         document.getElementById('potAmount').textContent = currentTableState.pot;
         document.getElementById('potDisplay').textContent = currentTableState.pot;
@@ -1591,9 +1584,9 @@
             const currentPlayer = currentTableState.players.find(p => p.id === toActOf());
             if (currentPlayer) {
                 if (currentPlayer.id === myPlayerId) {
-                    statusText = ' | 🔔 ' + I18N.t('轮到您行动');
+                    statusText = ' | ' + I18N.t('轮到您行动');
                 } else {
-                    statusText = ' | ⏳ ' + I18N.t('等待 {0} 行动', currentPlayer.nickname);
+                    statusText = ' | ' + I18N.t('等待 {0} 行动', currentPlayer.nickname);
                 }
             }
         }
@@ -1632,7 +1625,7 @@
                 cardDiv.appendChild(createCardElement(cards[i]));
             } else {
                 const slot = document.createElement('div');
-                slot.className = 'tp-slot';
+                slot.className = 'poker-card poker-card-slot';
                 slot.innerHTML = '<span aria-hidden="true">🂠</span>';
                 cardDiv.appendChild(slot);
             }
