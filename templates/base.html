@@ -43,25 +43,86 @@
     
     <!-- 自定义样式 -->
     <style>
-        .card-suit-red { color: #dc2626; }
-        .card-suit-black { color: #1f2937; }
+        /* Dark modern palette (owner's choice 2026-12-20). Every page uses these through var(). */
+        :root {
+            --bg: #0f141b;
+            --surface: #171e28;
+            --surface-2: #1f2835;
+            --border: #2a3443;
+            --text: #e6edf3;
+            --muted: #8b98a9;
+            --felt-1: #1f5f46;
+            --felt-2: #123d2e;
+            --rail: #0b0f14;
+            --accent: #d4a943;          /* pot, dealer button */
+            --primary: #3b82f6;
+            --fold: #e5484d;
+            --call: #30a46c;            /* call / check */
+            --raise: #f59e0b;
+            --allin: #8e4ec6;
+            --card-face: #f8fafc;
+            --suit-red: #e5484d;
+            --suit-black: #111827;
+            --radius: 10px;
+            --nav-h: 56px;
+        }
+        body { background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+        .tabular { font-variant-numeric: tabular-nums; }
+        .ui-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 16px;
+                  border-radius: 8px; font-weight: 600; font-size: 14px; border: 1px solid transparent;
+                  transition: filter .15s ease, background-color .15s ease; cursor: pointer; }
+        .ui-btn:hover { filter: brightness(1.1); }
+        .ui-btn.hidden { display: none; }
+        .ui-btn:disabled { opacity: .5; cursor: not-allowed; filter: none; }
+        .ui-btn-primary { background: var(--primary); color: #fff; }
+        .ui-btn-success { background: var(--call); color: #fff; }
+        .ui-btn-danger { background: var(--fold); color: #fff; }
+        .ui-btn-ghost { background: var(--surface-2); color: var(--text); border-color: var(--border); }
+        .ui-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+        .ui-input { width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text);
+                    border-radius: 8px; padding: 9px 12px; outline: none; }
+        .ui-input:focus { border-color: var(--primary); }
+        /* The pages were written with Tailwind's grey scale and stock colours; map them onto the palette once,
+           here, so start, lobby and table read as one design. */
+        .bg-gray-900 { background-color: var(--bg) !important; }
+        .bg-gray-800 { background-color: var(--surface) !important; }
+        .bg-gray-700, .bg-gray-600 { background-color: var(--surface-2) !important; }
+        .border-gray-700, .border-gray-600, .border-gray-500 { border-color: var(--border) !important; }
+        .text-gray-300, .text-gray-400 { color: var(--muted) !important; }
+        .bg-green-600 { background-color: var(--call) !important; }
+        .bg-blue-600 { background-color: var(--primary) !important; }
+        .bg-red-600 { background-color: var(--fold) !important; }
+        .bg-orange-600, .bg-orange-500 { background-color: var(--raise) !important; }
+        .bg-purple-600 { background-color: var(--allin) !important; }
+        .hover\:scale-105:hover { transform: none !important; }
+        .rounded-xl { border-radius: 14px; }
+        .card-suit-red { color: var(--suit-red); }
+        .card-suit-black { color: var(--suit-black); }
         .poker-card {
             width: 60px;
             height: 84px;
             border-radius: 8px;
-            border: 2px solid #374151;
-            background: white;
+            border: 1px solid #cbd5e1;
+            background: var(--card-face);
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            font-weight: bold;
-            font-size: 14px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            font-weight: 700;
+            font-size: 16px;
+            line-height: 1.1;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.35);
         }
         .poker-card-back {
-            background: linear-gradient(45deg, #1e40af, #3b82f6);
-            color: white;
+            background: repeating-linear-gradient(45deg, #24324a 0 6px, #1c2739 6px 12px);
+            border: 1px solid #3a4a63;
+            color: transparent;
+        }
+        /* a board slot with no card dealt yet: an outline, not a face-down card */
+        .poker-card-slot {
+            background: transparent;
+            border: 1px dashed rgba(230, 237, 243, 0.25);
+            box-shadow: none;
         }
         .game-table {
             background: radial-gradient(ellipse at center, #047857 0%, #065f46 100%);
@@ -81,26 +142,32 @@
             color: white;
             font-size: 12px;
         }
+        /* notices: under the top bar, centred, and clicks pass through them to what is underneath */
         .notification {
             position: fixed;
-            top: 20px;
-            right: 20px;
+            top: calc(var(--nav-h) + 8px);
+            left: 50%;
+            transform: translateX(-50%);
             z-index: 1000;
-            max-width: 300px;
+            width: max-content;
+            max-width: min(360px, calc(100vw - 24px));
+            pointer-events: none;
         }
+        .notification > * { font-size: 14px; padding: 10px 14px !important; }
     </style>
 </head>
-<body class="bg-gray-900 text-white min-h-screen">
+<body class="min-h-screen">
     <!-- 顶部导航 -->
-    <nav class="bg-gray-800 shadow-lg">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div class="flex justify-between h-16">
-                <div class="flex items-center">
-                    <a href="/" class="text-xl font-bold text-white">🃏 <span data-i18n="德州扑克">德州扑克</span></a>
+    <nav style="background: var(--surface); border-bottom: 1px solid var(--border);">
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center" style="height: var(--nav-h);">
+                <div class="flex items-center min-w-0">
+                    <a href="/" class="text-lg font-bold whitespace-nowrap" style="color: var(--text);"><span style="color: var(--accent);">&spades;</span> <span data-i18n="德州扑克">德州扑克</span></a>
                 </div>
-                <div class="flex items-center space-x-4">
-                    <span id="playerInfo" class="text-gray-300"></span>
-                    <button id="exitBtn" class="bg-red-600 hover:bg-red-700 px-4 py-2 rounded text-sm hidden" data-i18n="退出游戏">
+                <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+                    <span id="playerInfo" class="text-sm truncate" style="color: var(--muted); max-width: 40vw;"></span>
+                    <span id="navMusicSlot" class="inline-flex"></span>
+                    <button id="exitBtn" class="ui-btn ui-btn-ghost hidden" style="padding: 6px 12px; font-size: 13px;" data-i18n="退出游戏">
                         退出游戏
                     </button>
                 </div>
@@ -184,10 +251,10 @@
 
         function getNotificationClass(type) {
             switch(type) {
-                case 'success': return 'bg-green-600 text-white';
-                case 'error': return 'bg-red-600 text-white';
-                case 'warning': return 'bg-yellow-600 text-white';
-                default: return 'bg-blue-600 text-white';
+                case 'success': return 'bg-emerald-700 text-white';
+                case 'error': return 'bg-red-700 text-white';
+                case 'warning': return 'bg-amber-700 text-white';
+                default: return 'bg-slate-700 text-white';
             }
         }
 

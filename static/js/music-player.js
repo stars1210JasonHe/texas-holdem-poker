@@ -217,10 +217,9 @@ class MusicPlayer {
         
         this.position = savedPosition;
         
-        // 如果用户之前设置了隐藏，则默认隐藏
-        if (savedVisible !== null) {
-            this.isVisible = savedVisible === 'true';
-        }
+        // Always start collapsed: one small icon in the top bar (owner's choice 2026-12-20).
+        // The panel opens only when that icon is clicked, and is not remembered as open.
+        this.isVisible = false;
         
         // 创建音频元素
         this.audio = new Audio();
@@ -297,6 +296,26 @@ class MusicPlayer {
             </button>
         `;
         
+        const slot = document.getElementById('navMusicSlot');
+        if (slot) {
+            // In the top bar: always visible, toggles the panel.
+            showButton.classList.add('in-nav');
+            document.body.classList.add('music-in-nav');
+            slot.appendChild(showButton);
+            showButton.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.togglePanel();
+            });
+            // A click anywhere else closes the open panel.
+            document.addEventListener('click', (e) => {
+                const panel = document.getElementById('music-control-panel');
+                if (!this.isVisible || !panel) return;
+                if (panel.contains(e.target) || e.target.closest('.music-settings-modal')) return;
+                this.hidePanel();
+            });
+            return;
+        }
+
         // 如果面板可见，则隐藏显示按钮
         if (this.isVisible) {
             showButton.style.display = 'none';
@@ -573,6 +592,15 @@ class MusicPlayer {
         // 用户选择过"不再提示"则永久不再弹窗
         if (localStorage.getItem('musicPromptDismissed') === 'true') return;
         this.promptShown = true;
+        const navButton = document.querySelector('.music-show-button.in-nav');
+        if (navButton) {
+            // No pop-up over the page: the top-bar icon pulses until it is clicked.
+            navButton.classList.add('music-attention');
+            const btn = navButton.querySelector('button');
+            if (btn) btn.title = '点击图标打开音乐';
+            navButton.addEventListener('click', () => navButton.classList.remove('music-attention'), { once: true });
+            return;
+        }
         
         // 移除可能残留的旧提示，避免多个弹窗叠加
         document.querySelectorAll('.music-notification').forEach(n => n.remove());
@@ -733,7 +761,7 @@ class MusicPlayer {
             this.updatePanelPosition(panel);
         }
         
-        if (showButton) {
+        if (showButton && !showButton.classList.contains('in-nav')) {
             this.updateShowButtonPosition(showButton);
         }
     }
@@ -781,9 +809,13 @@ class MusicPlayer {
         
         if (panel && showButton) {
             panel.style.display = 'none';
-            showButton.style.display = 'block';
             this.isVisible = false;
             localStorage.setItem('musicVisible', 'false');
+            if (showButton.classList.contains('in-nav')) {
+                showButton.classList.remove('open');
+                return;   // collapsing is the normal state now: no notice
+            }
+            showButton.style.display = 'block';
             
             // 显示提示信息
             this.showNotification('音乐控制面板已隐藏，按 Ctrl+H 可重新显示', 3000);
@@ -797,7 +829,8 @@ class MusicPlayer {
         
         if (panel && showButton) {
             panel.style.display = 'block';
-            showButton.style.display = 'none';
+            if (showButton.classList.contains('in-nav')) showButton.classList.add('open');
+            else showButton.style.display = 'none';
             this.isVisible = true;
             localStorage.setItem('musicVisible', 'true');
         }

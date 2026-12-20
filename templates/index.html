@@ -3,67 +3,65 @@
 {% block title %}德州扑克游戏 - 主页{% endblock %}
 
 {% block content %}
-<div class="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 via-blue-900 to-purple-900">
-    <div class="max-w-md w-full space-y-8 p-8">
+<div class="flex items-start sm:items-center justify-center px-4 py-8 sm:py-12" style="min-height: calc(100vh - var(--nav-h)); background: radial-gradient(ellipse at top, #16202c 0%, var(--bg) 60%);">
+    <div class="max-w-md w-full space-y-6">
         <!-- 游戏标题 -->
         <div class="text-center">
-            <div class="text-6xl mb-4">🃏</div>
-            <h1 class="text-4xl font-bold text-white mb-2"><span data-i18n="德州扑克">德州扑克</span></h1>
-            <p class="text-gray-300 text-lg" data-i18n="本地局域网多人游戏">本地局域网多人游戏</p>
+            <div class="text-4xl mb-2" style="color: var(--accent);">&spades; &hearts; &clubs; &diams;</div>
+            <h1 class="text-3xl font-bold mb-1"><span data-i18n="德州扑克">德州扑克</span></h1>
+            <p style="color: var(--muted);" data-i18n="本地局域网多人游戏">本地局域网多人游戏</p>
         </div>
 
         <!-- 登录表单 -->
-        <div class="bg-gray-800 rounded-xl shadow-2xl p-8 border border-gray-700">
-            <div class="space-y-6">
+        <div class="ui-panel p-6 sm:p-7">
+            <div class="space-y-5">
                 <div>
-                    <label for="nickname" class="block text-sm font-medium text-gray-300 mb-2" data-i18n="输入您的昵称">
+                    <label for="nickname" class="block text-sm font-medium mb-2" style="color: var(--muted);" data-i18n="输入您的昵称">
                         输入您的昵称
                     </label>
-                    <input 
-                        type="text" 
-                        id="nickname" 
-                        name="nickname" 
+                    <input
+                        type="text"
+                        id="nickname"
+                        name="nickname"
                         maxlength="20"
-                        class="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-white placeholder-gray-400"
+                        class="ui-input"
                         placeholder="请输入昵称（1-20个字符）"
                         data-i18n-placeholder="请输入昵称（1-20个字符）"
                         required
                     >
-                    <p class="text-xs text-gray-400 mt-1" data-i18n="支持中文、英文、数字和常用符号">支持中文、英文、数字和常用符号</p>
+                    <p class="text-xs mt-1" style="color: var(--muted);" data-i18n="支持中文、英文、数字和常用符号">支持中文、英文、数字和常用符号</p>
                 </div>
 
                 <div>
-                    <label for="password" class="block text-sm font-medium text-gray-300 mb-2" data-i18n="密码（可选）">
+                    <label for="password" class="block text-sm font-medium mb-2" style="color: var(--muted);" data-i18n="密码（可选）">
                         密码（可选）
                     </label>
                     <input type="password" id="password" name="password" maxlength="128" autocomplete="current-password"
-                        class="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-white placeholder-gray-400"
+                        class="ui-input"
                         placeholder="不填 = 游客；填写后可登录或注册账号" data-i18n-placeholder="不填 = 游客；填写后可登录或注册账号">
-                    <p class="text-xs text-gray-400 mt-1" data-i18n="游客昵称不受保护：昵称空闲时，任何人输入它都会用到它的筹码。设置密码可保护昵称。">游客昵称不受保护：昵称空闲时，任何人输入它都会用到它的筹码。设置密码可保护昵称。</p>
+                    <p class="text-xs mt-1" style="color: var(--muted);" data-i18n="游客昵称不受保护：昵称空闲时，任何人输入它都会用到它的筹码。设置密码可保护昵称。">游客昵称不受保护：昵称空闲时，任何人输入它都会用到它的筹码。设置密码可保护昵称。</p>
                 </div>
 
                 <div id="claimBox" class="hidden">
-                    <label for="claimCode" class="block text-sm font-medium text-gray-300 mb-2" data-i18n="认领码">认领码</label>
+                    <label for="claimCode" class="block text-sm font-medium mb-2" style="color: var(--muted);" data-i18n="认领码">认领码</label>
                     <input type="text" id="claimCode" maxlength="64"
-                        class="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-400"
+                        class="ui-input"
                         placeholder="管理员提供的认领码" data-i18n-placeholder="管理员提供的认领码">
                 </div>
 
                 <div class="grid grid-cols-2 gap-3">
-                    <button type="button" id="loginBtn"
-                        class="w-full bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-4 rounded-lg">
+                    <button type="button" id="loginBtn" class="ui-btn ui-btn-ghost w-full">
                         <span data-i18n="登录">登录</span>
                     </button>
-                    <button type="button" id="registerBtn"
-                        class="w-full bg-gray-600 hover:bg-gray-500 text-white font-semibold py-2 px-4 rounded-lg">
+                    <button type="button" id="registerBtn" class="ui-btn ui-btn-ghost w-full">
                         <span data-i18n="注册 / 设置密码">注册 / 设置密码</span>
                     </button>
                 </div>
 
-                <button 
-                    type="submit" 
+                <button
+                    type="submit"
                     id="joinBtn"
-                    class="w-full bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500 focus:ring-opacity-50 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 ease-in-out transform hover:scale-105"
+                    class="ui-btn ui-btn-primary w-full" style="padding: 12px 16px; font-size: 15px;"
                 >
                     <span data-i18n="进入大厅">进入大厅</span>
                 </button>
@@ -71,34 +69,19 @@
         </div>
 
         <!-- 游戏说明 -->
-        <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
-            <h3 class="text-lg font-semibold text-white mb-4">🎮 <span data-i18n="游戏特色">游戏特色</span></h3>
-            <ul class="space-y-2 text-gray-300 text-sm">
-                <li class="flex items-center">
-                    <span class="text-green-400 mr-2">✓</span>
-                    <span data-i18n="支持多人在线对战">支持多人在线对战</span>
-                </li>
-                <li class="flex items-center">
-                    <span class="text-green-400 mr-2">✓</span>
-                    <span data-i18n="智能AI机器人陪练">智能AI机器人陪练</span>
-                </li>
-                <li class="flex items-center">
-                    <span class="text-green-400 mr-2">✓</span>
-                    <span data-i18n="实时胜率计算工具">实时胜率计算工具</span>
-                </li>
-                <li class="flex items-center">
-                    <span class="text-green-400 mr-2">✓</span>
-                    <span data-i18n="记牌助手功能">记牌助手功能</span>
-                </li>
-                <li class="flex items-center">
-                    <span class="text-green-400 mr-2">✓</span>
-                    <span data-i18n="标准德州扑克规则">标准德州扑克规则</span>
-                </li>
+        <div class="ui-panel p-5">
+            <h3 class="text-base font-semibold mb-3"><span data-i18n="游戏特色">游戏特色</span></h3>
+            <ul class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm" style="color: var(--muted);">
+                <li class="flex items-center"><span class="mr-2" style="color: var(--call);">&#10003;</span><span data-i18n="支持多人在线对战">支持多人在线对战</span></li>
+                <li class="flex items-center"><span class="mr-2" style="color: var(--call);">&#10003;</span><span data-i18n="智能AI机器人陪练">智能AI机器人陪练</span></li>
+                <li class="flex items-center"><span class="mr-2" style="color: var(--call);">&#10003;</span><span data-i18n="实时胜率计算工具">实时胜率计算工具</span></li>
+                <li class="flex items-center"><span class="mr-2" style="color: var(--call);">&#10003;</span><span data-i18n="记牌助手功能">记牌助手功能</span></li>
+                <li class="flex items-center"><span class="mr-2" style="color: var(--call);">&#10003;</span><span data-i18n="标准德州扑克规则">标准德州扑克规则</span></li>
             </ul>
         </div>
 
         <!-- 版本信息 -->
-        <div class="text-center text-gray-500 text-sm">
+        <div class="text-center text-xs" style="color: var(--muted);">
             <p data-i18n="局域网专用版本">Version 1.0 | 局域网专用版本</p>
             <p class="mt-1" data-i18n="支持现代浏览器，推荐Chrome/Edge/Firefox">支持现代浏览器，推荐Chrome/Edge/Firefox</p>
         </div>
@@ -134,9 +117,7 @@
             const isValid = nickname.length > 0 && nickname.length <= 20;
             
             joinBtn.disabled = !isValid;
-            joinBtn.className = isValid 
-                ? "w-full bg-blue-600 hover:bg-blue-700 focus:ring-4 focus:ring-blue-500 focus:ring-opacity-50 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 ease-in-out transform hover:scale-105"
-                : "w-full bg-gray-600 text-gray-300 font-semibold py-3 px-4 rounded-lg cursor-not-allowed";
+            // .ui-btn:disabled already greys it out
         });
 
         // 自动聚焦到输入框
