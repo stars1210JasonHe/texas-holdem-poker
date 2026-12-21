@@ -27,7 +27,8 @@ a 390 px high screen is not expected to show the whole table without scrolling).
       that. Runs in every walk, seat counts included; a walk that never reaches a flop of its own in 150 s fails.
       L4s: after the flop, the five board places (dealt cards and empty slots) have one size, within 2 px.
       L4n: a notice on screen at my turn overlaps no seat, no bet chip, the board, the pot or my cards (added 12-21: the turn
-      notice sat on the top seat's name on both sizes).
+      notice sat on the top seat's name on both sizes). Measured with every seat redrawn holding a $9999 bet, so the
+      result does not depend on which seats bet in that hand (12-21: a laptop failure came and went with the deal).
   L5  (not a machine check) the look of undealt board slots: judged by eye in the screenshots. The number is kept
       so the other names match the plan.
   L6  the music player, collapsed (as on load), covers at most 60 x 60 px.
@@ -292,6 +293,23 @@ NOTICE_OVER_JS = r"""() => {
   return out;
 }"""
 
+ALL_CHIPS_JS = r"""() => {
+  // redraw the seats with a $9999 bet on every seat (the widest chip a 10/20 table shows), so L4n does not depend on
+  // which seats happened to bet; returns how many chips are on screen. The test redraws the real players afterwards.
+  if (typeof displayPlayers !== 'function' || !currentTableState || !currentTableState.players) return -1;
+  // Seat rendering is frozen until CHIPS_OFF_JS: a state push from the server would otherwise redraw the real seats
+  // before the measurement (seen 12-21: the check read clean on seats without the test chips).
+  window.__realDisplayPlayers = displayPlayers;
+  displayPlayers(currentTableState.players.map(p => Object.assign({}, p, {current_bet: 9999})));
+  displayPlayers = function () {};
+  return document.querySelectorAll('[data-seat] .bet').length;
+}"""
+
+CHIPS_OFF_JS = r"""() => {
+  if (window.__realDisplayPlayers) { displayPlayers = window.__realDisplayPlayers; window.__realDisplayPlayers = null; }
+  if (currentTableState && currentTableState.players) displayPlayers(currentTableState.players);
+}"""
+
 NOTICE_OFF_JS = r"""() => { const c = document.querySelector('#notifications'); if (c) { c.style.pointerEvents = ''; c.innerHTML = ''; } }"""
 
 
@@ -415,8 +433,17 @@ def _walk(browser, size, seats=6, whole=True):
         found['my_turn']['L1n'] = page.evaluate(COVERED_JS, None)
         if full:
             page.wait_for_timeout(300)
+            # worst case, independent of the deal: every seat drawn with a wide bet chip, then drawn back
+            chips_on = page.evaluate(ALL_CHIPS_JS)
+            page.wait_for_timeout(1500)   # give a server push the chance to arrive: the freeze must hold through it
             _shot(page, f'{size}_{seats}', 'notice')
             found['my_turn']['L4n'] = page.evaluate(NOTICE_OVER_JS)
+            still = page.evaluate("() => [...document.querySelectorAll('[data-seat] .bet')].filter(e => e.textContent.includes('9999')).length")
+            if still != seats:
+                found['my_turn']['L4n'].append(f'worst-case chips still on screen at the measurement: {still} of {seats}')
+            if chips_on != seats:
+                found['my_turn']['L4n'].append(f'worst-case chips drawn on {chips_on} of {seats} seats')
+            page.evaluate(CHIPS_OFF_JS)
         page.evaluate(NOTICE_OFF_JS)
         # L3b: bet panel open
         for opener in ('#raiseBtn', '#betBtn'):
