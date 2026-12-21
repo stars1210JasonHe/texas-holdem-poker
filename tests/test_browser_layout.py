@@ -22,6 +22,12 @@ a 390 px high screen is not expected to show the whole table without scrolling).
       between the seat centres left-right, and seats sit both above and below it. Checked at 2, 4, 6 and 9 seats
       (for 2 seats: no overlaps and the two seats on opposite sides of the board). Seats = [data-seat] elements, or
       the children of #playersArea when the page has none.
+      L4f: L3 and L4 again after the flop, with three board cards dealt (dealt cards may be larger than the empty
+      slots, so a board that fits empty can grow onto a seat). Added 12-21 after a phone screenshot showed exactly
+      that. Runs in every walk, seat counts included; a walk that never reaches a flop of its own in 150 s fails.
+      L4s: after the flop, the five board places (dealt cards and empty slots) have one size, within 2 px.
+      L4n: a notice on screen at my turn overlaps no seat, the board, the pot or my cards (added 12-21: the turn
+      notice sat on the top seat's name on both sizes).
   L5  (not a machine check) the look of undealt board slots: judged by eye in the screenshots. The number is kept
       so the other names match the plan.
   L6  the music player, collapsed (as on load), covers at most 60 x 60 px.
@@ -266,6 +272,25 @@ NOTICE_JS = r"""() => {
   for (const k of (c ? c.children : [])) k.style.pointerEvents = 'auto';
   return 'shown';
 }"""
+NOTICE_OVER_JS = r"""() => {
+  const box = document.querySelector('#notifications');
+  if (!box) return ['no #notifications'];
+  const notes = [...box.querySelectorAll('*')].filter(e => e.getBoundingClientRect().width > 0 && e.textContent.trim());
+  if (!notes.length) return ['no notice visible'];
+  const n = notes[0].getBoundingClientRect();
+  const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const out = [];
+  const things = [...document.querySelectorAll('[data-seat]')].map((e, i) => ['seat ' + (e.dataset.seat ?? i), e])
+    .concat([['#communityCards', document.querySelector('#communityCards')], ['#potAmount', document.querySelector('#potAmount')],
+             ['#myCards', document.querySelector('#myCards')]]);
+  for (const [label, e] of things) {
+    if (!e) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width > 0 && ov(n, r)) out.push('notice overlaps ' + label);
+  }
+  return out;
+}"""
+
 NOTICE_OFF_JS = r"""() => { const c = document.querySelector('#notifications'); if (c) { c.style.pointerEvents = ''; c.innerHTML = ''; } }"""
 
 
@@ -314,6 +339,48 @@ def _enter_table(page, check, size, seats, title):
     return click
 
 
+BOARD_SIZES_JS = r"""() => {
+  // the five board places (#communityCards > div > div: dealt card or empty slot) all have one size, within 2 px
+  const R = [...document.querySelectorAll('#communityCards > div > div')].map(e => e.getBoundingClientRect())
+    .filter(r => r.width > 0).map(r => [Math.round(r.width), Math.round(r.height)]);
+  if (R.length < 5) return ['board places visible: ' + R.length + ' of 5'];
+  const w = R.map(r => r[0]), h = R.map(r => r[1]);
+  if (Math.max(...w) - Math.min(...w) > 2 || Math.max(...h) - Math.min(...h) > 2)
+    return ['board places differ in size: ' + R.map(r => r.join('x')).join(' ')];
+  return [];
+}"""
+
+FLOP_STATE_JS = r"""() => {
+  const st = (currentTableState.stage || currentTableState.game_stage || '').toLowerCase();
+  const board = (currentTableState.community_cards || []).length;
+  const a = document.querySelector('#actionButtons');
+  const mine = a && getComputedStyle(a).display !== 'none' && a.getBoundingClientRect().height > 0;
+  return {st, board, mine};
+}"""
+
+
+def _flop_check(page, click, check, seats, limit=150):
+    """Call/check until it is my turn with the board dealt, then run L3 + L4 there as page 'flop'. If a hand ends
+    before a flop (everyone else folded), start the next one. Never reaching it is itself a finding."""
+    deadline = time.time() + limit
+    while time.time() < deadline:
+        s = page.evaluate(FLOP_STATE_JS)
+        if s['board'] >= 3 and s['mine']:
+            page.wait_for_timeout(800)   # let the dealt cards render at their final size
+            check('flop', extra=[('L3', IN_VIEW_JS, None), ('L4', SEATS_JS, seats), ('L4s', BOARD_SIZES_JS, None)])
+            return True
+        if page.is_visible('#startHandBtn') and page.evaluate('() => window.__handsEnded') > 0 and s['board'] < 3:
+            click('#startHandBtn')
+            page.wait_for_timeout(1500)
+            continue
+        for btn in ('#checkBtn', '#callBtn'):
+            if page.is_visible(btn):
+                click(btn)
+                break
+        page.wait_for_timeout(300)
+    return False
+
+
 def _walk(browser, size, seats=6, whole=True):
     """Return ({page: {check: findings}}, page errors)."""
     ctx = _context(browser, size)
@@ -338,10 +405,17 @@ def _walk(browser, size, seats=6, whole=True):
         extra = [('L3', IN_VIEW_JS, None), ('L4', SEATS_JS, seats)] if full else []
         check('my_turn', extra=extra)
         if not whole:
+            if full:
+                if not _flop_check(page, click, check, seats):
+                    found['flop'] = {'L2': 0, 'L6': 0, 'L4': ['no flop of my own reached in 150 s']}
             return found, errors
-        # L1n: a notice on screen at my turn
+        # L1n: a notice on screen at my turn; L4n: it sits on no seat, board, pot or my cards
         page.evaluate(NOTICE_JS)
         found['my_turn']['L1n'] = page.evaluate(COVERED_JS, None)
+        if full:
+            page.wait_for_timeout(300)
+            _shot(page, f'{size}_{seats}', 'notice')
+            found['my_turn']['L4n'] = page.evaluate(NOTICE_OVER_JS)
         page.evaluate(NOTICE_OFF_JS)
         # L3b: bet panel open
         for opener in ('#raiseBtn', '#betBtn'):
@@ -376,7 +450,10 @@ def _walk(browser, size, seats=6, whole=True):
             if (!document.body.innerText.includes(t)) out.push('lobby does not show the title as text');
             return out; }""", XSS_TITLE)
         other.close()
-        # L7: play the hand to its end
+        # L4f on the way (full sizes), then L7: play the hand to its end
+        if full:
+            if not _flop_check(page, click, check, seats):
+                found['flop'] = {'L2': 0, 'L6': 0, 'L4': ['no flop of my own reached in 150 s']}
         deadline = time.time() + 90
         while time.time() < deadline and page.evaluate('() => window.__handsEnded') == 0:
             for btn in ('#checkBtn', '#callBtn'):
@@ -393,7 +470,7 @@ def _walk(browser, size, seats=6, whole=True):
 def _failures(found, errors):
     bad = []
     for name, f in found.items():
-        for key in ('L1', 'L1n', 'L3', 'L3b', 'L4', 'L8', 'L9'):
+        for key in ('L1', 'L1n', 'L3', 'L3b', 'L4', 'L4n', 'L4s', 'L8', 'L9'):
             if f.get(key):
                 bad.append(f'{name} {key} {f[key][:6]}')
         if f['L2'] > 1:
@@ -410,7 +487,8 @@ def _failures(found, errors):
 @pytest.mark.parametrize('size', list(SIZES))
 def test_layout(server, browser, size):
     found, errors = _walk(browser, size)
-    assert set(found) == {'start', 'lobby', 'create', 'table', 'my_turn'}, f'walk stopped early: {list(found)}'
+    pages = {'start', 'lobby', 'create', 'table', 'my_turn'} | ({'flop'} if size in FULL else set())
+    assert set(found) == pages, f'walk stopped early: {list(found)}'
     bad = _failures(found, errors)
     assert not bad, '\n'.join(bad)
 
@@ -419,8 +497,8 @@ def test_layout(server, browser, size):
 @pytest.mark.parametrize('size', list(FULL))
 def test_seat_counts(server, browser, size, seats):
     found, errors = _walk(browser, size, seats=seats, whole=False)
-    assert 'my_turn' in found, f'walk stopped early: {list(found)}'
-    bad = _failures({'my_turn': found['my_turn']}, errors)
+    assert {'my_turn', 'flop'} <= set(found), f'walk stopped early: {list(found)}'
+    bad = _failures({k: found[k] for k in ('my_turn', 'flop')}, errors)
     assert not bad, '\n'.join(bad)
 
 
