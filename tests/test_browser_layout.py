@@ -26,7 +26,7 @@ a 390 px high screen is not expected to show the whole table without scrolling).
       slots, so a board that fits empty can grow onto a seat). Added 12-21 after a phone screenshot showed exactly
       that. Runs in every walk, seat counts included; a walk that never reaches a flop of its own in 150 s fails.
       L4s: after the flop, the five board places (dealt cards and empty slots) have one size, within 2 px.
-      L4n: a notice on screen at my turn overlaps no seat, the board, the pot or my cards (added 12-21: the turn
+      L4n: a notice on screen at my turn overlaps no seat, no bet chip, the board, the pot or my cards (added 12-21: the turn
       notice sat on the top seat's name on both sizes).
   L5  (not a machine check) the look of undealt board slots: judged by eye in the screenshots. The number is kept
       so the other names match the plan.
@@ -281,6 +281,7 @@ NOTICE_OVER_JS = r"""() => {
   const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
   const out = [];
   const things = [...document.querySelectorAll('[data-seat]')].map((e, i) => ['seat ' + (e.dataset.seat ?? i), e])
+    .concat([...document.querySelectorAll('[data-seat] .bet')].map(e => ['bet chip of seat ' + e.closest('[data-seat]').dataset.seat, e]))
     .concat([['#communityCards', document.querySelector('#communityCards')], ['#potAmount', document.querySelector('#potAmount')],
              ['#myCards', document.querySelector('#myCards')]]);
   for (const [label, e] of things) {
