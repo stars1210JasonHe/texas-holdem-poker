@@ -160,14 +160,14 @@
     <!-- 顶部导航 -->
     <nav style="background: var(--surface); border-bottom: 1px solid var(--border);">
         <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-            <div class="flex justify-between items-center" style="height: var(--nav-h);">
-                <div class="flex items-center min-w-0">
+            <div class="flex justify-between items-center gap-3" style="height: var(--nav-h);">
+                <div class="flex items-center flex-shrink-0">
                     <a href="/" class="text-lg font-bold whitespace-nowrap" style="color: var(--text);"><span style="color: var(--accent);">&spades;</span> <span data-i18n="德州扑克">德州扑克</span></a>
                 </div>
-                <div class="flex items-center gap-2 sm:gap-3 min-w-0">
-                    <span id="playerInfo" class="text-sm truncate" style="color: var(--muted); max-width: 40vw;"></span>
-                    <span id="navMusicSlot" class="inline-flex"></span>
-                    <button id="exitBtn" class="ui-btn ui-btn-ghost hidden" style="padding: 6px 12px; font-size: 13px;" data-i18n="退出游戏">
+                <div class="flex flex-1 items-center justify-end gap-2 sm:gap-3 min-w-0">
+                    <span id="playerInfo" class="text-sm truncate min-w-0" style="color: var(--muted); max-width: 40vw;"></span>
+                    <span id="navMusicSlot" class="inline-flex flex-shrink-0"></span>
+                    <button id="exitBtn" class="ui-btn ui-btn-ghost hidden whitespace-nowrap flex-shrink-0" style="padding: 6px 12px; font-size: 13px;" data-i18n="退出游戏">
                         退出游戏
                     </button>
                 </div>

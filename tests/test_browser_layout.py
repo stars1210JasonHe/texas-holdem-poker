@@ -28,6 +28,10 @@ a 390 px high screen is not expected to show the whole table without scrolling).
   L7  no uncaught page error, from the start page to the end of one whole hand.
   L8  text a user typed is shown as text: a table title holding HTML (<img onerror=...>) neither runs nor becomes an
       element, in the lobby list or on the table page.
+  L9  the top bar stays tidy with the widest name: its visible items (title, player name, music icon, exit button)
+      keep at least 4 px apart and inside the bar, and no button label breaks onto a second line (a long name may be
+      cut with an ellipsis). Added 12-21 after a phone screenshot showed the name touching the title and the exit
+      label wrapping. Controls: test_l9_nav_check_can_fail.
 
 Skip with SKIP_BROWSER=1. Needs the CDN scripts in templates/base.html.
 """
@@ -225,6 +229,35 @@ SEATS_JS = r"""(n) => {
   return out;
 }"""
 
+NAV_ITEMS = 'nav a[href="/"], #playerInfo, #navMusicSlot > *, #exitBtn'
+NAV_JS = r"""(sel) => {
+  const out = [], nav = document.querySelector('nav');
+  if (!nav) return out;
+  const bar = nav.getBoundingClientRect();
+  const items = [...document.querySelectorAll(sel)].filter(e => {
+    const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && (e.textContent.trim() || e.children.length);
+  });
+  const tag = e => e.id ? '#' + e.id : e.tagName.toLowerCase() + (e.getAttribute('href') ? '[href=' + e.getAttribute('href') + ']' : '');
+  items.forEach((e, i) => {
+    const r = e.getBoundingClientRect();
+    if (r.left < bar.left - 1 || r.right > bar.right + 1 || r.top < bar.top - 1 || r.bottom > bar.bottom + 1)
+      out.push(tag(e) + ' outside the top bar');
+    for (const f of items.slice(i + 1)) {
+      if (e.contains(f) || f.contains(e)) continue;
+      const q = f.getBoundingClientRect();
+      const gap = Math.max(q.left - r.right, r.left - q.right, q.top - r.bottom, r.top - q.bottom);
+      if (gap < 4) out.push(tag(e) + ' and ' + tag(f) + ' ' + Math.round(gap) + ' px apart');
+    }
+    if (e.tagName === 'BUTTON' && e.textContent.trim()) {
+      const range = document.createRange(); range.selectNodeContents(e);
+      const tops = new Set([...range.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top)));
+      if (tops.size > 1) out.push(tag(e) + ' label on ' + tops.size + ' lines');
+    }
+  });
+  return out;
+}"""
+
 NOTICE_JS = r"""() => {
   if (typeof showNotification !== 'function') return 'no showNotification';
   showNotification('轮到您行动 — a fairly long notice to test the cover');
@@ -293,7 +326,8 @@ def _walk(browser, size, seats=6, whole=True):
     def check(name, extra=(), scope=None):
         page.wait_for_timeout(600)
         _shot(page, f'{size}_{seats}', name)
-        f = {'L1': page.evaluate(COVERED_JS, scope), 'L2': page.evaluate(OVERFLOW_JS), 'L6': page.evaluate(MUSIC_JS)}
+        f = {'L1': page.evaluate(COVERED_JS, scope), 'L2': page.evaluate(OVERFLOW_JS), 'L6': page.evaluate(MUSIC_JS),
+             'L9': page.evaluate(NAV_JS, NAV_ITEMS)}
         for key, js, arg in extra:
             f[key] = page.evaluate(js, arg) if arg is not None else page.evaluate(js)
         found[name] = f
@@ -359,7 +393,7 @@ def _walk(browser, size, seats=6, whole=True):
 def _failures(found, errors):
     bad = []
     for name, f in found.items():
-        for key in ('L1', 'L1n', 'L3', 'L3b', 'L4', 'L8'):
+        for key in ('L1', 'L1n', 'L3', 'L3b', 'L4', 'L8', 'L9'):
             if f.get(key):
                 bad.append(f'{name} {key} {f[key][:6]}')
         if f['L2'] > 1:
@@ -436,3 +470,29 @@ def test_l1_corner_probe_can_fail(browser):
     assert any(f.startswith('#b1 covered') and '#sliver' in f for f in covered), covered
     assert not any(f.startswith('#round') for f in covered), covered   # a round button is not 'covered' by its parent
     assert clean == [], clean
+
+
+NAV_CONTROL_HTML = """<!doctype html><html><body style="margin:0;font:14px sans-serif">
+<nav style="display:flex;align-items:center;height:56px;width:390px;padding:0 8px;box-sizing:border-box">
+  <a href="/" style="white-space:nowrap;font-size:18px">Title here</a>
+  <span id="playerInfo" style="white-space:nowrap;%s">player: WWWWWWWWWWWWWWWWWWWW</span>
+  <span id="navMusicSlot"><button style="width:36px;height:36px">m</button></span>
+  <button id="exitBtn" style="%s">exit the game</button>
+</nav></body></html>"""
+
+
+def test_l9_nav_check_can_fail(browser):
+    """Controls for L9: a name running into the title and a wrapping exit label must be reported; the same bar with
+    the name truncated and the label kept on one line must read clean."""
+    page = browser.new_page(viewport={'width': 390, 'height': 844})
+    try:
+        page.set_content(NAV_CONTROL_HTML % ('', 'width:60px'))
+        bad = page.evaluate(NAV_JS, NAV_ITEMS)
+        assert any('a[href=/] and #playerInfo' in b for b in bad), bad
+        assert any(b.startswith('#exitBtn label on') for b in bad), bad
+        page.set_content(NAV_CONTROL_HTML % ('flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;margin:0 8px',
+                                             'white-space:nowrap;flex-shrink:0;margin-left:8px'))
+        clean = page.evaluate(NAV_JS, NAV_ITEMS)
+        assert clean == [], clean
+    finally:
+        page.close()
