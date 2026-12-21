@@ -3,169 +3,287 @@
 {% block title %}德州扑克游戏 - 牌桌{% endblock %}
 
 {% block content %}
-<div class="min-h-screen bg-gray-900 py-4">
-    <div class="max-w-7xl mx-auto px-4">
+<style>
+/* Table page: oval table, dark modern. Colours come from base.html's :root variables when it defines them;
+   the fallbacks are the agreed palette, so the page looks the same before and after base.html lands. */
+.tp {
+    --t-bg: var(--bg, #0f141b);
+    --t-surface: var(--surface, #171e28);
+    --t-surface2: var(--surface-2, #1f2835);
+    --t-border: var(--border, #2a3443);
+    --t-text: var(--text, #e6edf3);
+    --t-dim: var(--muted, #8b98a9);
+    --t-felt1: var(--felt-1, #1f5f46);
+    --t-felt2: var(--felt-2, #123d2e);
+    --t-rail: var(--rail, #0b0f14);
+    --t-gold: var(--accent, #d4a943);
+    --t-fold: var(--fold, #e5484d);
+    --t-call: var(--call, #30a46c);
+    --t-raise: var(--raise, #f59e0b);
+    --t-allin: var(--allin, #8e4ec6);
+    --t-face: var(--card-face, #f8fafc);
+    --t-red: var(--suit-red, #e5484d);
+    --cw: 62px;            /* card width on the board */
+    --cw-hero: 72px;       /* card width in my hand */
+    --seat-w: 150px;
+    --bar-h: 4.5rem;       /* fixed action bar */
+    background: var(--t-bg);
+    color: var(--t-text);
+}
+.tp-main {
+    display: flex; flex-direction: column;
+    height: calc(100dvh - var(--nav-h, 4rem));
+    min-height: 34rem;
+    padding: 0 12px var(--bar-h);   /* room for the fixed action bar, so it never sits on the cards */
+    box-sizing: border-box;
+    max-width: 1400px; margin: 0 auto;
+}
+.tp-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+    padding: 8px 2px; flex: none;
+}
+.tp-bar h1 { font-size: 1rem; font-weight: 700; margin: 0; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp-info { font-size: .8rem; color: var(--t-dim); display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.tp-info b { color: var(--t-text); font-weight: 600; }
+.tp-btns { display: flex; gap: 6px; }
+.tp-btn {
+    background: var(--t-surface2); border: 1px solid var(--t-border); color: var(--t-text);
+    border-radius: 8px; padding: 6px 12px; font-size: .8rem; cursor: pointer; white-space: nowrap;
+}
+.tp-btn:hover { border-color: var(--t-dim); }
+.tp-btn.primary { background: var(--t-call); border-color: var(--t-call); color: #fff; }
+.tp-btn.danger { color: var(--t-fold); }
+
+.tp-stage { position: relative; flex: 1 1 0; min-height: 0; }
+.tp-center > #notifications { position: absolute; top: auto; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 8px; z-index: 40; width: max-content; max-width: calc(var(--cw) * 3 + 16px); }
+.tp-center > #notifications > :not(:last-child) { display: none; } /* only the newest notice is shown, so the stack cannot grow up into the top seat */
+.tp-center > #notifications > * { margin-bottom: 4px; padding: 6px 12px !important; font-size: 13px; }
+.tp-felt {
+    position: absolute; top: 44px; bottom: 44px; left: 90px; right: 90px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, var(--t-felt1) 0%, var(--t-felt2) 100%);
+    border: 10px solid var(--t-rail);
+    box-shadow: 0 0 0 1px var(--t-border), inset 0 0 50px rgba(0,0,0,.35), 0 10px 30px rgba(0,0,0,.45);
+}
+.tp-center {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    display: flex; flex-direction: column; align-items: center; gap: 10px; z-index: 1;
+}
+.tp-pot { color: var(--t-gold); font-weight: 700; font-size: 1.05rem; letter-spacing: .02em; }
+.tp-pot small { color: var(--t-dim); font-weight: 500; margin-right: 6px; font-size: .75rem; }
+#communityCards { display: flex; justify-content: center; gap: 8px; }
+#communityCards > div { display: block; }
+.poker-card-slot { background: rgba(0,0,0,.14); }
+.poker-card-slot span { display: none; }
+#botThinking {
+    pointer-events: none; font-size: .78rem; color: var(--t-dim); min-height: 1.1rem;
+    background: rgba(11,15,20,.55); border-radius: 999px; padding: 2px 12px; opacity: 0; transition: opacity .2s;
+    max-width: 90%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#botThinking.on { opacity: 1; }
+
+#playersArea { position: absolute; inset: -10px; pointer-events: none; --seat-pad-x: 0px; --seat-pad-y: 0px; }
+#playersArea > .tp-seat { pointer-events: auto; }
+.tp-seat {
+    position: absolute; width: var(--seat-w); transform: translate(-50%, -50%);
+    background: var(--t-surface); border: 1.5px solid var(--t-border); border-radius: 12px;
+    padding: 6px 9px 7px; font-size: .78rem; line-height: 1.25; z-index: 2;
+    box-shadow: 0 4px 14px rgba(0,0,0,.4); transition: border-color .2s, box-shadow .2s, opacity .2s;
+}
+.tp-seat.me { background: var(--t-surface2); border-color: #3a475a; }
+.tp-seat.acting { border-color: var(--t-gold); box-shadow: 0 0 0 2px rgba(212,169,67,.35), 0 4px 14px rgba(0,0,0,.4); }
+.tp-seat.out { opacity: .45; }
+.tp-seat .nm { display: flex; align-items: center; gap: 5px; font-weight: 600; min-width: 0; }
+.tp-seat .nm > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+.tp-seat .tag { font-size: .62rem; font-weight: 700; padding: 0 5px; border-radius: 4px; background: var(--t-surface2); color: var(--t-dim); border: 1px solid var(--t-border); flex: none; }
+.tp-seat.me .tag.you { color: var(--t-gold); border-color: var(--t-gold); background: transparent; }
+.tp-seat .row2 { display: flex; justify-content: space-between; align-items: center; margin-top: 3px; color: var(--t-dim); gap: 6px; }
+.tp-seat .chips { color: var(--t-text); font-weight: 700; }
+.tp-seat .st { font-size: .66rem; padding: 0 6px; border-radius: 999px; border: 1px solid var(--t-border); color: var(--t-dim); white-space: nowrap; }
+.tp-seat .st.fold { color: var(--t-fold); border-color: var(--t-fold); }
+.tp-seat .st.allin { color: var(--t-allin); border-color: var(--t-allin); }
+.tp-seat .st.live { color: var(--t-call); border-color: var(--t-call); }
+.tp-seat .mk { display: flex; gap: 4px; margin-top: 3px; }
+.tp-seat .mk:empty { display: none; }
+.tp-seat .mk i { font-style: normal; font-size: .62rem; font-weight: 700; border-radius: 4px; padding: 0 5px; }
+.tp-seat .mk .d { background: var(--t-gold); color: #1b1405; }
+.tp-seat .mk .b { background: var(--t-surface2); color: var(--t-text); border: 1px solid var(--t-border); }
+.tp-seat .bet {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    background: var(--t-rail); color: var(--t-gold); border: 1px solid rgba(212,169,67,.55);
+    border-radius: 999px; padding: 0 9px; font-weight: 700; font-size: .72rem; white-space: nowrap; pointer-events: none;
+}
+.tp-seat .need { color: var(--t-dim); font-size: .68rem; margin-top: 2px; }
+
+.tp-hero { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 0; min-height: calc(var(--cw-hero) * 1.4 + 12px); }
+.tp-hero > label { font-size: .72rem; color: var(--t-dim); }
+.tp-hero:has(#myCards:empty) { visibility: hidden; }
+#myCards { display: flex; gap: 8px; min-width: calc(var(--cw-hero) * 2 + 8px); justify-content: center; }
+#myCards .poker-card { width: var(--cw-hero); height: calc(var(--cw-hero) * 1.4); font-size: calc(var(--cw-hero) * .27); }
+#communityCards .poker-card { width: var(--cw); height: calc(var(--cw) * 1.4); font-size: calc(var(--cw) * .27); }
+
+.tp-vote { flex: none; background: var(--t-surface); border: 1px solid var(--t-gold); border-radius: 12px; padding: 10px 14px; margin-bottom: 6px; }
+.tp-vote h3 { margin: 0 0 4px; font-size: .9rem; font-weight: 700; }
+.tp-vote p { margin: 0; font-size: .8rem; color: var(--t-dim); }
+.tp-vote .tp-btn { width: 100%; margin-top: 8px; padding: 9px; font-size: .9rem; font-weight: 700; }
+
+/* action bar: fixed at the bottom of the screen */
+#actionButtons {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; height: var(--bar-h);
+    display: flex; align-items: center; justify-content: center; padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    background: rgba(15,20,27,.96); border-top: 1px solid var(--t-border); backdrop-filter: blur(6px);
+}
+#actionButtons.hidden { display: none; }
+#actionButtons .acts { display: flex; gap: 8px; width: 100%; max-width: 640px; }
+#actionButtons .acts button {
+    flex: 1 1 0; min-height: 44px; border: 0; border-radius: 10px; color: #fff; font-weight: 700; font-size: .95rem; cursor: pointer;
+    padding: 0 8px; white-space: nowrap;
+}
+#actionButtons .acts button.hidden { display: none; }
+#foldBtn { background: var(--t-fold); }
+#checkBtn, #callBtn { background: var(--t-call); }
+#betBtn, #raiseBtn { background: var(--t-raise); color: #1b1405 !important; }
+#allinBtn { background: var(--t-allin); }
+#actionButtons .acts button:hover { filter: brightness(1.1); }
+#betInputArea {
+    position: absolute; left: 12px; right: 12px; bottom: calc(100% + 8px);
+    background: var(--t-surface); border: 1px solid var(--t-border); border-radius: 12px; padding: 10px 12px;
+    max-width: 640px; margin: 0 auto; box-shadow: 0 8px 24px rgba(0,0,0,.5);
+}
+#betInputArea.hidden { display: none; }
+#betInputArea input[type=number] { background: var(--t-bg); border: 1px solid var(--t-border); color: var(--t-text); border-radius: 8px; padding: 7px 10px; width: 7.5rem; }
+#betInputArea #confirmBetBtn { background: var(--t-call); color: #fff; border-radius: 8px; padding: 7px 14px; }
+#betInputArea #cancelBetBtn { background: var(--t-surface2); color: var(--t-text); border: 1px solid var(--t-border); border-radius: 8px; padding: 7px 14px; }
+
+/* below the table: analysis, state, log, history */
+.tp-more { max-width: 1400px; margin: 0 auto; padding: 18px 12px calc(var(--bar-h) + 24px); display: grid; gap: 12px; grid-template-columns: 1fr; }
+.tp-card { background: var(--t-surface); border: 1px solid var(--t-border); border-radius: 12px; padding: 12px 14px; font-size: .85rem; color: var(--t-dim); }
+.tp-card h3 { color: var(--t-text); font-size: .9rem; font-weight: 700; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+.tp-card .tp-btn { padding: 3px 10px; font-size: .75rem; }
+#handAnalysisPanel { background: var(--t-surface); border-color: var(--t-border); }
+
+@media (min-width: 900px) { .tp-more { grid-template-columns: 1fr 1fr; } .tp-more .wide { grid-column: 1 / -1; } }
+@media (max-width: 700px) {
+    .tp { --cw: 40px; --cw-hero: 56px; --seat-w: 104px; }
+    .tp-main { padding: 0 6px var(--bar-h); }
+    .tp-felt { left: 50px; right: 50px; top: 40px; bottom: 40px; border-width: 7px; }
+    /* phone: the seat area is the whole stage (wider than the felt); centres stay half a seat inside it */
+    #playersArea { left: -57px; right: -57px; top: -47px; bottom: -47px; --seat-pad-x: calc(var(--seat-w) / 2 + 3px); --seat-pad-y: 36px; }
+    #communityCards { gap: 4px; }
+    .tp-seat { padding: 4px 6px 5px; font-size: .7rem; border-radius: 10px; }
+    .tp-seat .st { display: none; }
+    .tp-seat .st.fold, .tp-seat .st.allin { display: inline-block; }
+    .tp-bar h1 { max-width: 40vw; font-size: .9rem; }
+    .tp-btn { padding: 5px 9px; font-size: .74rem; }
+    #actionButtons .acts button { font-size: .85rem; padding: 0 4px; }
+    .tp-hero > label { display: none; }
+}
+</style>
+
+<div class="tp">
+    <div class="tp-main">
         <!-- 牌桌信息栏 -->
-        <div class="bg-gray-800 rounded-xl p-4 mb-4 border border-gray-700">
-            <div class="flex justify-between items-center">
-                <div>
-                    <h1 class="text-xl font-bold text-white" id="tableTitle" data-i18n="牌桌">牌桌</h1>
-                    <p class="text-gray-300 text-sm">
-                        <span id="gameModeInfo"><span data-i18n="盲注:">盲注:</span> <span id="blindInfo">10/20</span></span> | 
-                        <span data-i18n="底池:">底池:</span> <span id="potAmount">0</span> | 
-                        <span data-i18n="当前下注:">当前下注:</span> <span id="currentBetDisplay">0</span> | 
-                        <span data-i18n="手牌:">手牌:</span> <span id="handNumber">0</span>
-                    </p>
+        <div class="tp-bar">
+            <div>
+                <h1 id="tableTitle" data-i18n="牌桌">牌桌</h1>
+                <div class="tp-info">
+                    <span id="gameModeInfo"><span data-i18n="盲注:">盲注:</span> <span id="blindInfo">10/20</span></span>
+                    <span><span data-i18n="底池:">底池:</span> <b id="potAmount">0</b></span>
+                    <span><span data-i18n="当前下注:">当前下注:</span> <b id="currentBetDisplay">0</b></span>
+                    <span><span data-i18n="手牌:">手牌:</span> <b id="handNumber">0</b></span>
                 </div>
-                <div class="flex space-x-2">
-                    <button id="startHandBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm hidden">
-                        <span data-i18n="开始游戏">开始游戏</span>
-                    </button>
-                    <button id="addBotBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm">
-                        🤖 <span data-i18n="添加机器人">添加机器人</span>
-                    </button>
-                    <button id="leaveTableBtn" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded text-sm">
-                        <span data-i18n="离开牌桌">离开牌桌</span>
-                    </button>
-                </div>
+            </div>
+            <div class="tp-btns">
+                <button id="startHandBtn" class="tp-btn primary hidden"><span data-i18n="开始游戏">开始游戏</span></button>
+                <button id="addBotBtn" class="tp-btn"><span data-i18n="添加机器人">添加机器人</span></button>
+                <button id="leaveTableBtn" class="tp-btn danger"><span data-i18n="离开牌桌">离开牌桌</span></button>
             </div>
         </div>
 
-        <!-- 游戏区域 -->
-        <div class="bg-gray-800 rounded-xl p-6 border border-gray-700">
-            <!-- 公共牌区域 -->
-            <div class="text-center mb-8">
-                <h3 class="text-lg font-semibold text-white mb-4" data-i18n="公共牌">公共牌</h3>
-                <div id="communityCards" class="flex justify-center space-x-2 mb-4">
-                    <!-- 公共牌将在这里显示 -->
+        <!-- 椭圆牌桌：座位围一圈，公共牌和底池在中间 -->
+        <div class="tp-stage">
+            <div class="tp-felt">
+                <div class="tp-center">
+                    <div id="communityCards"></div>
+                    <div class="tp-pot"><small data-i18n="底池:">底池:</small>$<span id="potDisplay">0</span></div>
+                    <div id="botThinking"></div>
                 </div>
-                <div class="text-xl font-bold text-yellow-400">
-                    <span data-i18n="底池:">底池:</span> $<span id="potDisplay">0</span>
-                </div>
-
-                <!-- 牌型分析面板 -->
-                <div id="handAnalysisPanel" class="mt-4 bg-gray-900/60 rounded-lg p-3 border border-gray-700 text-left">
-                    <div class="flex items-center justify-between mb-2">
-                        <h4 class="text-sm font-bold text-white">🔍 <span data-i18n="牌型分析">牌型分析</span></h4>
-                        <span id="analysisMeta" class="text-xs text-gray-500"></span>
-                    </div>
-                    <div id="analysisBoardBest" class="text-sm text-gray-300 mb-1"></div>
-                    <div id="analysisMyStrength" class="text-sm mb-2"></div>
-                    <div id="analysisEquity" class="text-sm mb-2"></div>
-                    <div id="analysisOppDist" class="text-xs space-y-1"></div>
-                </div>
+                <div id="playersArea"></div>
             </div>
+        </div>
 
-            <!-- 玩家区域 -->
-            <div id="playersArea" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
-                <!-- 玩家信息将在这里显示 -->
+        <!-- 下一轮投票 -->
+        <div id="nextRoundVote" class="tp-vote hidden">
+            <h3 data-i18n="准备开始下一轮？">准备开始下一轮？</h3>
+            <p id="voteStatus" data-i18n="等待玩家投票...">等待玩家投票...</p>
+            <div class="text-xs" style="color:var(--t-dim)" id="votedPlayers"></div>
+            <button id="voteNextRoundBtn" class="tp-btn primary"><span data-i18n="开始下一轮">开始下一轮</span></button>
+        </div>
+
+        <!-- 我的手牌 -->
+        <div class="tp-hero">
+            <label data-i18n="您的手牌">您的手牌</label>
+            <div id="myCards"></div>
+        </div>
+    </div>
+
+    <!-- 操作栏：固定在屏幕底部 -->
+    <div id="actionButtons" class="hidden">
+        <div id="betInputArea" class="hidden">
+            <div class="flex flex-wrap items-center justify-center gap-3">
+                <input type="number" id="betAmount" placeholder="输入金额" data-i18n-placeholder="输入金额" min="1">
+                <input type="range" id="betSlider" class="w-40 sm:w-56" style="accent-color: var(--t-raise)"
+                       min="1" max="1000" step="10" value="100" title="拖动调整下注金额" data-i18n-title="拖动调整下注金额">
+                <button id="confirmBetBtn"><span data-i18n="确认">确认</span></button>
+                <button id="cancelBetBtn"><span data-i18n="取消">取消</span></button>
             </div>
+        </div>
+        <div class="acts">
+            <button id="foldBtn"><span data-i18n="弃牌">弃牌</span></button>
+            <button id="checkBtn" class="hidden"><span data-i18n="过牌">过牌</span></button>
+            <button id="callBtn" class="hidden"><span data-i18n="跟注">跟注</span> $<span id="callAmount">0</span></button>
+            <button id="betBtn"><span data-i18n="下注">下注</span></button>
+            <button id="raiseBtn" class="hidden"><span data-i18n="加注">加注</span></button>
+            <button id="allinBtn"><span data-i18n="全下">全下</span></button>
+        </div>
+    </div>
 
-            <!-- 您的手牌 -->
-            <div class="bg-gray-700 rounded-lg p-4 mb-4">
-                <h3 class="text-lg font-semibold text-white mb-2" data-i18n="您的手牌">您的手牌</h3>
-                <div id="myCards" class="flex space-x-2">
-                    <!-- 手牌将在这里显示 -->
-                </div>
+    <div class="tp-more">
+        <!-- 牌型分析面板 -->
+        <div id="handAnalysisPanel" class="tp-card wide text-left">
+            <div class="flex items-center justify-between mb-2">
+                <h3><span data-i18n="牌型分析">牌型分析</span></h3>
+                <span id="analysisMeta" class="text-xs"></span>
             </div>
+            <div id="analysisBoardBest" class="text-sm mb-1"></div>
+            <div id="analysisMyStrength" class="text-sm mb-2"></div>
+            <div id="analysisEquity" class="text-sm mb-2"></div>
+            <div id="analysisOppDist" class="text-xs space-y-1"></div>
+        </div>
 
-            <!-- 操作按钮 -->
-            <div id="actionButtons" class="bg-gray-700 rounded-lg p-4 hidden">
-                <div class="flex flex-wrap gap-2 justify-center">
-                    <button id="foldBtn" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded">
-                        <span data-i18n="弃牌">弃牌</span>
-                    </button>
-                    <button id="checkBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded hidden">
-                        <span data-i18n="过牌">过牌</span>
-                    </button>
-                    <button id="callBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded hidden">
-                        <span data-i18n="跟注">跟注</span> $<span id="callAmount">0</span>
-                    </button>
-                    <button id="betBtn" class="bg-yellow-600 hover:bg-yellow-700 text-white px-4 py-2 rounded">
-                        <span data-i18n="下注">下注</span>
-                    </button>
-                    <button id="raiseBtn" class="bg-orange-600 hover:bg-orange-700 text-white px-4 py-2 rounded hidden">
-                        <span data-i18n="加注">加注</span>
-                    </button>
-                    <button id="allinBtn" class="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded">
-                        <span data-i18n="全下">全下</span>
-                    </button>
-                </div>
-                
-                <!-- 下注输入 -->
-                <div id="betInputArea" class="mt-4 text-center hidden">
-                    <div class="flex flex-wrap items-center justify-center gap-3">
-                        <input 
-                            type="number" 
-                            id="betAmount" 
-                            class="bg-gray-600 text-white px-3 py-2 rounded w-32"
-                            placeholder="输入金额"
-                            data-i18n-placeholder="输入金额"
-                            min="1"
-                        >
-                        <input 
-                            type="range" 
-                            id="betSlider" 
-                            class="w-48 sm:w-56 accent-yellow-500"
-                            min="1" max="1000" step="10" value="100"
-                            title="拖动调整下注金额"
-                            data-i18n-title="拖动调整下注金额"
-                        >
-                        <button id="confirmBetBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded">
-                            <span data-i18n="确认">确认</span>
-                        </button>
-                        <button id="cancelBetBtn" class="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded">
-                            <span data-i18n="取消">取消</span>
-                        </button>
-                    </div>
-                </div>
+        <div class="tp-card">
+            <h3><span data-i18n="游戏状态">游戏状态</span>
+                <button id="refreshStateBtn" class="tp-btn"><span data-i18n="刷新">刷新</span></button>
+            </h3>
+            <div id="gameStateInfo" class="text-sm">
+                <div data-i18n="点击刷新查看状态">点击刷新查看状态</div>
             </div>
+        </div>
 
-            <!-- 下一轮投票区域 -->
-            <div id="nextRoundVote" class="bg-yellow-600 rounded-lg p-4 mt-4 hidden">
-                <h3 class="text-lg font-semibold text-white mb-2" data-i18n="准备开始下一轮？">准备开始下一轮？</h3>
-                <div class="mb-3">
-                    <p class="text-white text-sm" id="voteStatus" data-i18n="等待玩家投票...">等待玩家投票...</p>
-                    <div class="text-xs text-yellow-100 mt-1" id="votedPlayers"></div>
-                </div>
-                <button id="voteNextRoundBtn" class="bg-green-500 hover:bg-green-400 active:bg-green-600 text-white px-6 py-2.5 rounded-lg font-bold transition-all shadow-lg shadow-green-900/40 w-full text-lg">
-                    🎮 <span data-i18n="开始下一轮">开始下一轮</span>
-                </button>
+        <div class="tp-card">
+            <h3 data-i18n="操作记录">操作记录</h3>
+            <div id="actionLog" class="max-h-40 overflow-y-auto text-sm">
+                <div data-i18n="暂无操作记录">暂无操作记录</div>
             </div>
+        </div>
 
-            <!-- 游戏状态调试 -->
-            <div class="bg-gray-700 rounded-lg p-4 mt-4">
-                <h3 class="text-lg font-semibold text-white mb-2"><span data-i18n="游戏状态">游戏状态</span> 
-                    <button id="refreshStateBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-2 py-1 rounded text-xs ml-2">
-                        <span data-i18n="刷新">刷新</span>
-                    </button>
-                </h3>
-                <div id="gameStateInfo" class="text-sm text-gray-300">
-                    <div class="text-gray-500" data-i18n="点击刷新查看状态">点击刷新查看状态</div>
-                </div>
+        <div class="tp-card wide">
+            <h3>个人记录
+                <button id="viewHistoryBtn" class="tp-btn">查看历史</button>
+            </h3>
+            <div id="playerStats" class="text-sm">
+                <div>点击查看历史记录加载个人统计</div>
             </div>
-
-            <!-- 操作记录 -->
-            <div class="bg-gray-700 rounded-lg p-4 mt-4">
-                <h3 class="text-lg font-semibold text-white mb-2" data-i18n="操作记录">操作记录</h3>
-                <div id="actionLog" class="max-h-40 overflow-y-auto text-sm text-gray-300">
-                    <div class="text-gray-500" data-i18n="暂无操作记录">暂无操作记录</div>
-                </div>
-            </div>
-
-            <!-- 个人历史记录 -->
-            <div class="bg-gray-700 rounded-lg p-4 mt-4">
-                <h3 class="text-lg font-semibold text-white mb-2">个人记录
-                    <button id="viewHistoryBtn" class="bg-purple-600 hover:bg-purple-700 text-white px-3 py-1 rounded text-sm ml-2">
-                        📊 查看历史
-                    </button>
-                </h3>
-                <div id="playerStats" class="text-sm text-gray-300">
-                    <div class="text-gray-500">点击查看历史记录加载个人统计</div>
-                </div>
-            </div>
-
-
         </div>
     </div>
 </div>
@@ -175,6 +293,11 @@
 <script src="/static/js/preflop_equity_nlhe.js"></script>
 <script src="/static/js/hand_analysis.js"></script>
 <script>
+    // 提示条放进桌面中央、底池下方：放在顶栏下会压住手机上的「添加机器人 / 离开牌桌」，放在桌面顶端会压住上方座位
+    (function () {
+        const center = document.querySelector('.tp-center'), box = document.getElementById('notifications');
+        if (center && box) center.appendChild(box);
+    })();
     // Player-controlled strings (nicknames) must never reach innerHTML unescaped.
     function esc(text) {
         return String(text == null ? '' : text)
@@ -433,17 +556,6 @@
         if (playersArea) {
             console.log('👥 玩家显示区域HTML:', playersArea.innerHTML);
             
-            // 手动测试显示机器人
-            setTimeout(() => {
-                console.log('🧪 手动测试显示机器人...');
-                const testPlayers = [
-                    { id: 'test1', nickname: 'hyq', chips: 1000, is_bot: false, status: 'waiting' },
-                    { id: 'test2', nickname: '🤖 新手1', chips: 1000, is_bot: true, status: 'waiting' },
-                    { id: 'test3', nickname: '🤖 老司机2', chips: 1000, is_bot: true, status: 'waiting' }
-                ];
-                
-                displayPlayers(testPlayers);
-            }, 2000);
         }
 
         // 检查是否 test 账号，显示胜率计算器按钮
@@ -1304,7 +1416,7 @@
                                     
                                     <!-- 牌型 -->
                                     <div class="flex-1">
-                                        <span class="text-yellow-400 font-semibold">${player.hand_description}</span>
+                                        <span class="text-yellow-400 font-semibold">${esc(player.hand_description)}</span>
                                     </div>
                                 </div>
                             </div>
@@ -1375,7 +1487,7 @@
                     ` : ''}
                     ${winner.hand_description ? `
                         <div class="text-yellow-300 text-sm font-semibold">
-                            ${winner.hand_description}
+                            ${esc(winner.hand_description)}
                         </div>
                     ` : ''}
                 </div>
@@ -1439,18 +1551,18 @@
         const blindInfo = document.getElementById('blindInfo');
         
         if (tableVariant().name === 'plo') {
-            gameModeInfo.innerHTML = `🂠 ${I18N.t('底池限注奥马哈')} · ${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
+            gameModeInfo.innerHTML = `${I18N.t('底池限注奥马哈')} · ${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
         } else if (tableVariant().forced_bets === 'ante_button_blind') {
-            gameModeInfo.innerHTML = `🃏 ${I18N.t('短牌（6+）')} · ${I18N.t(tableVariant().straight_beats_trips ? '顺子 > 三条' : '三条 > 顺子')} · ${I18N.t('前注/按钮盲:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
+            gameModeInfo.innerHTML = `${I18N.t('短牌（6+）')} · ${I18N.t(tableVariant().straight_beats_trips ? '顺子 > 三条' : '三条 > 顺子')} · ${I18N.t('前注/按钮盲:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
         } else if (currentTableState.game_mode === 'ante') {
             const antePercentage = (currentTableState.ante_percentage * 100).toFixed(1);
-            gameModeInfo.innerHTML = `⚖️ ${I18N.t('按比例:')} <span id="blindInfo">${antePercentage}%</span>`;
+            gameModeInfo.innerHTML = `${I18N.t('按比例:')} <span id="blindInfo">${antePercentage}%</span>`;
         } else {
-            gameModeInfo.innerHTML = `🎯 ${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
+            gameModeInfo.innerHTML = `${I18N.t('盲注:')} <span id="blindInfo">${currentTableState.small_blind}/${currentTableState.big_blind}</span>`;
         }
         const tour = currentTableState.tournament;
         if (tour) {
-            let lvl = `🏆 ${I18N.t('锦标赛')} · ${I18N.t('级别 {0}', tour.level)}`;
+            let lvl = `${I18N.t('锦标赛')} · ${I18N.t('级别 {0}', tour.level)}`;
             if (tour.next_blinds && tour.hands_left_in_level !== null) {
                 lvl += ` · ${I18N.t('{0} 手后升至 {1}', tour.hands_left_in_level, tour.next_blinds[0] + '/' + tour.next_blinds[1])}`;
             }
@@ -1458,7 +1570,7 @@
             gameModeInfo.innerHTML = `<span id="tournamentInfo">${lvl}</span> | ` + gameModeInfo.innerHTML;
         }
         if (currentTableState.max_players === 2) {
-            gameModeInfo.innerHTML = `<span id="headsUpBadge">🆚 ${I18N.t('单挑')}</span> | ` + gameModeInfo.innerHTML;
+            gameModeInfo.innerHTML = `<span id="headsUpBadge">${I18N.t('单挑')}</span> | ` + gameModeInfo.innerHTML;
         }
         document.getElementById('potAmount').textContent = currentTableState.pot;
         document.getElementById('potDisplay').textContent = currentTableState.pot;
@@ -1471,9 +1583,9 @@
             const currentPlayer = currentTableState.players.find(p => p.id === toActOf());
             if (currentPlayer) {
                 if (currentPlayer.id === myPlayerId) {
-                    statusText = ' | 🔔 ' + I18N.t('轮到您行动');
+                    statusText = ' | ' + I18N.t('轮到您行动');
                 } else {
-                    statusText = ' | ⏳ ' + I18N.t('等待 {0} 行动', currentPlayer.nickname);
+                    statusText = ' | ' + I18N.t('等待 {0} 行动', currentPlayer.nickname);
                 }
             }
         }
@@ -1504,95 +1616,109 @@
     function displayCommunityCards(cards) {
         const container = document.getElementById('communityCards');
         container.innerHTML = '';
-        
+
+        // 还没发的牌显示成空槽（虚线框），不是牌背；🂠 只留在隐藏的 span 里，供读取牌面的脚本区分
         for (let i = 0; i < 5; i++) {
             const cardDiv = document.createElement('div');
             if (i < cards.length) {
                 cardDiv.appendChild(createCardElement(cards[i]));
             } else {
-                cardDiv.appendChild(createCardElement(null, true));
+                const slot = document.createElement('div');
+                slot.className = 'poker-card poker-card-slot';
+                slot.innerHTML = '<span aria-hidden="true">🂠</span>';
+                cardDiv.appendChild(slot);
             }
             container.appendChild(cardDiv);
         }
     }
 
+    // 座位围成椭圆：我在正下方，其余按顺序顺时针排开。返回 (u, v)：-1..1，(0, 1) 是正下方。
+    // 宽屏按椭圆等角排开；手机太窄，等角排开时 4 座的左右座位压在公共牌上、9 座互相重叠，
+    // 所以手机按人数查表：左右两侧的座位避开公共牌那一行，上排和下排各自留出一个座位宽。
+    const PHONE_SEATS = {
+        1: [[0, 1]],
+        2: [[0, 1], [0, -1]],
+        3: [[0, 1], [-1, -0.5], [1, -0.5]],
+        4: [[0, 1], [-1, 0.5], [0, -1], [1, 0.5]],
+        5: [[0, 1], [-1, 0.5], [-0.6, -1], [0.6, -1], [1, 0.5]],
+        6: [[0, 1], [-1, 0.5], [-1, -0.5], [0, -1], [1, -0.5], [1, 0.5]],
+        7: [[0, 1], [-1, 0.65], [-1, -0.4], [-0.55, -1], [0.55, -1], [1, -0.4], [1, 0.65]],
+        8: [[0, 1], [-0.85, 0.85], [-1, 0.3], [-1, -0.45], [-0.45, -1], [0.45, -1], [1, -0.45], [1, 0.3]],
+        9: [[0, 1], [-0.85, 0.85], [-1, 0.3], [-1, -0.45], [-0.45, -1], [0.45, -1], [1, -0.45], [1, 0.3], [0.85, 0.85]],
+    };
+    const phoneQuery = window.matchMedia('(max-width: 700px)');
+
+    function seatPosition(index, count) {
+        if (phoneQuery.matches) {
+            const table = PHONE_SEATS[Math.min(count, 9)] || PHONE_SEATS[9];
+            const [u, v] = table[index % table.length];
+            return { u, v };
+        }
+        const angle = Math.PI / 2 + (2 * Math.PI * index) / count;   // 屏幕坐标：向下为 +y
+        return { u: Math.cos(angle), v: Math.sin(angle) };
+    }
+
+    // 窗口宽度越过手机断点时重画座位
+    let lastPhoneLayout = phoneQuery.matches;
+    phoneQuery.addEventListener('change', () => {
+        if (phoneQuery.matches !== lastPhoneLayout && currentTableState && currentTableState.players) {
+            lastPhoneLayout = phoneQuery.matches;
+            displayPlayers(currentTableState.players);
+        }
+    });
+
     function displayPlayers(players) {
-        console.log('👥 displayPlayers 被调用，玩家数据:', players);
         const container = document.getElementById('playersArea');
         container.innerHTML = '';
 
-        players.forEach(player => {
-            console.log(`处理玩家: ${player.nickname}, is_bot: ${player.is_bot}`);
-            const playerDiv = document.createElement('div');
-            
-            // 判断是否是我：优先通过ID，其次通过昵称
-            const isMe = (player.id === myPlayerId) || 
+        const meIndex = Math.max(0, players.findIndex(p => (p.id === myPlayerId) ||
+            (currentPlayer && p.nickname === currentPlayer.nickname)));
+        const count = players.length;
+        const stage = stageOf();
+
+        players.forEach((player, i) => {
+            const isMe = (player.id === myPlayerId) ||
                         (currentPlayer && player.nickname === currentPlayer.nickname);
-            const statusClass = player.status === 'playing' ? 'text-green-400' : 'text-gray-400';
-            
-            // 检查是否是当前行动的玩家
-            const isCurrentPlayer = currentTableState && toActOf() === player.id;
-            
-            // 基础样式
-            let bgClass = 'bg-gray-600';
-            let borderClass = 'border-2 border-transparent';
-            let extraClass = '';
-            
-            // 高亮当前行动的玩家 - 更强的视觉效果
-            if (isCurrentPlayer && stageOf() !== 'waiting') {
-                if (player.is_bot) {
-                    // 机器人轮次 - 橙色突出显示
-                    bgClass = 'bg-orange-600';
-                    borderClass = 'border-4 border-orange-300 shadow-xl shadow-orange-500/60';
-                    extraClass = 'animate-pulse transform scale-105';
-                } else {
-                    // 人类玩家轮次 - 蓝色突出显示
-                    bgClass = 'bg-blue-700';
-                    borderClass = 'border-4 border-yellow-300 shadow-xl shadow-yellow-400/60';
-                    extraClass = 'animate-pulse transform scale-105';
-                }
-            }
-            
-            // dealer玩家特殊背景 - 更明显的标识
-            if (player.is_dealer) {
-                if (!isCurrentPlayer || stageOf() === 'waiting') {
-                    bgClass = 'bg-red-700';
-                    borderClass = 'border-3 border-red-300 shadow-lg shadow-red-400/50';
-                    extraClass = 'transform scale-102';
-                }
-            }
-            
-            playerDiv.className = `${bgClass} ${borderClass} ${extraClass} rounded-lg p-3 transition-all duration-300`;
-            
-            // 计算该玩家还需跟注的金额（仅对仍在局中的玩家有意义）
-            const needCall = (player.status === 'playing' && stageOf() !== 'waiting')
+            const isActing = !!(currentTableState && toActOf() === player.id && stage !== 'waiting');
+            const out = player.status === 'folded' || player.status === 'broke' || player.status === 'disconnected';
+
+            const pos = seatPosition((i - meIndex + count) % count, count);
+            const seat = document.createElement('div');
+            seat.className = 'tp-seat' + (isMe ? ' me' : '') + (isActing ? ' acting' : '') + (out ? ' out' : '');
+            seat.setAttribute('data-seat', String((i - meIndex + count) % count));
+            seat.style.left = `calc(50% + ${pos.u.toFixed(3)} * (50% - var(--seat-pad-x)))`;
+            seat.style.top = `calc(50% + ${pos.v.toFixed(3)} * (50% - var(--seat-pad-y)))`;
+
+            // 还需跟注的金额（仅对仍在局中的玩家有意义）
+            const needCall = (player.status === 'playing' && stage !== 'waiting')
                 ? Math.max(0, (currentTableState.current_bet || 0) - (player.current_bet || 0))
                 : 0;
-            
-            playerDiv.innerHTML = `
-                <div class="flex justify-between items-center mb-1.5">
-                    <div class="font-bold ${isMe ? 'text-yellow-400' : 'text-white'} truncate">
-                        ${player.is_bot ? '🤖 ' : '👤 '}${esc(player.nickname)} ${isMe ? I18N.t('(你)') : ''}
-                    </div>
-                    ${isCurrentPlayer && stageOf() !== 'waiting' ? 
-                        `<span class="bg-green-500 text-white px-2 py-0.5 rounded-full text-xs font-bold animate-bounce whitespace-nowrap">🎯 ${player.is_bot ? I18N.t('行动中') : I18N.t('你的回合')}</span>` 
-                        : ''}
+
+            const marks = [];
+            if (player.is_dealer) marks.push(`<i class="d" title="${I18N.t('庄家')}">D</i>`);
+            if (player.is_small_blind) marks.push(`<i class="b" title="${I18N.t('小盲')}">SB</i>`);
+            if (player.is_big_blind) marks.push(`<i class="b" title="${I18N.t('大盲')}">BB</i>`);
+
+            // 下注筹码放在座位朝桌子中心的一侧
+            const bet = (player.current_bet || 0) > 0
+                ? `<span class="bet" style="margin-left:calc(var(--seat-w) * ${(-pos.u * 0.5).toFixed(2)} + ${(-pos.u * 22).toFixed(0)}px);margin-top:${(-pos.v * 46).toFixed(0)}px">$${player.current_bet}</span>`
+                : '';
+
+            seat.innerHTML = `
+                <div class="nm">
+                    <span title="${esc(player.nickname)}">${esc(player.nickname)}</span>
+                    ${player.is_bot ? '<span class="tag">BOT</span>' : ''}
+                    ${isMe ? `<span class="tag you">${I18N.t('(你)').replace(/[()（）]/g, '')}</span>` : ''}
                 </div>
-                <div class="flex flex-wrap gap-1 mb-2">
-                    ${player.is_dealer ? `<span class="bg-red-600 text-white px-2 py-0.5 rounded text-[11px] font-bold" title="${I18N.t('庄家')}">🏛️ ${I18N.t('庄家')}</span>` : ''}
-                    ${player.is_small_blind ? `<span class="bg-blue-600 text-white px-2 py-0.5 rounded text-[11px] font-bold" title="${I18N.t('小盲')}">SB ${I18N.t('小盲')}</span>` : ''}
-                    ${player.is_big_blind ? `<span class="bg-orange-600 text-white px-2 py-0.5 rounded text-[11px] font-bold" title="${I18N.t('大盲')}">BB ${I18N.t('大盲')}</span>` : ''}
-                    ${getPlayerStatusDisplay(player)}
+                <div class="row2">
+                    <span class="chips">$${player.chips}</span>
+                    ${getPlayerStatusDisplay(player, isActing)}
                 </div>
-                <div class="flex justify-between text-xs sm:text-sm border-t border-white/10 pt-1.5">
-                    <span class="text-gray-300">${I18N.t('筹码')} <span class="text-white font-bold">$${player.chips}</span></span>
-                    <span class="text-gray-300">${I18N.t('下注')} <span class="text-yellow-400 font-bold">$${player.current_bet || 0}</span></span>
-                    <span class="text-gray-300">${I18N.t('投入')} <span class="text-purple-300 font-bold">$${player.total_bet || 0}</span></span>
-                </div>
-                ${needCall > 0 ? `<div class="text-right text-xs text-cyan-300 mt-0.5">${I18N.t('还需跟注 ${0}', needCall)}</div>` : ''}
+                <div class="mk">${marks.join('')}</div>
+                ${needCall > 0 && isMe ? `<div class="need">${I18N.t('还需跟注 ${0}', needCall)}</div>` : ''}
+                ${bet}
             `;
-            
-            container.appendChild(playerDiv);
+            container.appendChild(seat);
         });
     }
 
@@ -1615,40 +1741,18 @@
         }
     }
 
-    function getPlayerStatusDisplay(player) {
-        let statusText = '';
-        let statusClass = 'bg-gray-600';
-        
-        switch (player.status) {
-            case 'waiting':
-                statusText = '等待中';
-                statusClass = 'bg-blue-600';
-                break;
-            case 'playing':
-                statusText = '游戏中';
-                statusClass = 'bg-green-600';
-                break;
-            case 'folded':
-                statusText = '弃牌';
-                statusClass = 'bg-red-600';
-                break;
-            case 'all_in':
-                statusText = '全下';
-                statusClass = 'bg-purple-600';
-                break;
-            case 'broke':
-                statusText = '观察者 (无筹码)';
-                statusClass = 'bg-gray-500';
-                break;
-            case 'disconnected':
-                statusText = '断线';
-                statusClass = 'bg-red-800';
-                break;
-            default:
-                statusText = player.status;
+    function getPlayerStatusDisplay(player, isActing) {
+        // 座位上的一枚小状态标签：轮到谁、弃牌、全下、无筹码、断线；普通在局/等待不显示
+        if (isActing) {
+            return `<span class="st live">${I18N.t(player.is_bot ? '行动中' : '你的回合')}</span>`;
         }
-        
-        return `<span class="${statusClass} text-white px-2 py-1 rounded text-xs">${I18N.t(statusText)}</span>`;
+        switch (player.status) {
+            case 'folded':       return `<span class="st fold">${I18N.t('弃牌')}</span>`;
+            case 'all_in':       return `<span class="st allin">${I18N.t('全下')}</span>`;
+            case 'broke':        return `<span class="st">${I18N.t('观察者 (无筹码)')}</span>`;
+            case 'disconnected': return `<span class="st fold">${I18N.t('断线')}</span>`;
+            default:             return '';
+        }
     }
 
     function syncPlayerIdWithBackend(tableState) {
@@ -1775,32 +1879,21 @@
     }
 
     function createCardElement(card, isBack = false) {
-        console.log('createCardElement 调用，参数:', { card, isBack });
+        // 牌的外观全部来自 base.html 的 .poker-card / .poker-card-back，尺寸由 .tp 的 --cw / --cw-hero 决定
         const cardDiv = document.createElement('div');
-        cardDiv.className = 'w-16 h-24 rounded-lg border-2 flex items-center justify-center text-lg font-bold';
-        
         if (isBack || !card) {
-            // 牌背面
-            cardDiv.className += ' bg-blue-600 border-blue-400 text-white';
+            cardDiv.className = 'poker-card poker-card-back';
             cardDiv.textContent = '🂠';
-            console.log('创建牌背面');
         } else {
-            // 牌正面 - 处理 card.to_dict() 格式
-            const suit = card.suit;
-            const rank = card.rank;
-            console.log('牌正面数据:', { suit, rank });
-            
-            const isRed = suit === '♥' || suit === '♦';
-            cardDiv.className += ` bg-white border-gray-300 ${isRed ? 'text-red-500' : 'text-black'}`;
+            const isRed = card.suit === '♥' || card.suit === '♦';
+            cardDiv.className = 'poker-card ' + (isRed ? 'card-suit-red' : 'card-suit-black');
             cardDiv.innerHTML = `
                 <div class="text-center">
-                    <div class="text-sm">${rank}</div>
-                    <div class="text-lg">${suit}</div>
+                    <div>${esc(card.rank)}</div>
+                    <div>${esc(card.suit)}</div>
                 </div>
             `;
-            console.log('创建牌正面:', { rank, suit, isRed });
         }
-        
         return cardDiv;
     }
 
@@ -2043,10 +2136,16 @@
         };
         
         const levelDisplay = levelText[data.bot_level] || data.bot_level;
-        const message = `🤖 ${data.bot_name} (${levelDisplay}) 正在思考... (${data.thinking_time}秒)`;
+        const message = `${data.bot_name} (${levelDisplay}) 正在思考... (${data.thinking_time}秒)`;
         console.log('📢 显示通知:', message);
         
-        showNotification(message, 'info', data.thinking_time * 1000);
+        const pill = document.getElementById('botThinking');
+        if (pill) {
+            pill.textContent = message;
+            pill.classList.add('on');
+            clearTimeout(handleBotThinking._t);
+            handleBotThinking._t = setTimeout(() => pill.classList.remove('on'), Math.max(1000, data.thinking_time * 1000));
+        }
         
         // 在操作记录中添加思考状态
         addActionLog(data.bot_name, 'thinking', 0, `正在思考 (${levelDisplay})`);
@@ -2117,7 +2216,7 @@
                         <div class="space-y-1 text-xs">
                             ${summaryData.hand_type_distribution.slice(0, 5).map(hand => `
                                 <div class="flex justify-between">
-                                    <span class="text-gray-300">${hand.hand_type}</span>
+                                    <span class="text-gray-300">${esc(hand.hand_type)}</span>
                                     <span class="text-yellow-400">${hand.count}次 (${hand.percentage}%)</span>
                                 </div>
                             `).join('')}
@@ -2278,7 +2377,7 @@
                                                         ${opponent.is_bot ? '🤖' : '👤'} ${esc(opponent.nickname)}
                                                     </span>
                                                     <span class="text-gray-400">
-                                                        #${opponent.rank_position} ${opponent.hand_description}
+                                                        #${opponent.rank_position} ${esc(opponent.hand_description)}
                                                     </span>
                                                 </div>
                                             `).join('')}
