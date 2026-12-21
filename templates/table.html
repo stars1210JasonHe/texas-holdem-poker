@@ -1741,7 +1741,7 @@
 
             // 下注筹码放在座位朝桌子中心的一侧
             const bet = (player.current_bet || 0) > 0
-                ? `<span class="bet" style="margin-left:calc(var(--seat-w) * ${(-pos.u * 0.5).toFixed(2)} + ${(-pos.u * 22).toFixed(0)}px);margin-top:${(-pos.v * 46).toFixed(0)}px">$${player.current_bet}</span>`
+                ? `<span class="bet">$${player.current_bet}</span>`
                 : '';
 
             seat.innerHTML = `
@@ -1759,6 +1759,42 @@
                 ${bet}
             `;
             container.appendChild(seat);
+        });
+        placeBets(container);
+    }
+
+    // A bet chip goes just outside its seat, so it never covers the seat's own name or tags. Preferred side: facing the middle of the
+    // table (seat centre to felt centre, distance = the smallest that clears the seat box). If that lands on the board, the pot or
+    // another seat (phone: side seats are level with the board), try straight above/below the seat, then to the side.
+    function placeBets(container) {
+        const felt = container.parentElement.getBoundingClientRect();
+        const fx = (felt.left + felt.right) / 2, fy = (felt.top + felt.bottom) / 2;
+        const seats = [...container.querySelectorAll('.tp-seat')];
+        const rects = new Map(seats.map(e => [e, e.getBoundingClientRect()]));
+        const fixed = ['#communityCards', '.tp-pot'].map(q => document.querySelector(q)).filter(Boolean).map(e => e.getBoundingClientRect());
+        const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        seats.forEach(seat => {
+            const chip = seat.querySelector('.bet');
+            if (!chip) return;
+            const s = rects.get(seat), c = chip.getBoundingClientRect();
+            const sx = (s.left + s.right) / 2, sy = (s.top + s.bottom) / 2;
+            const dx = fx - sx, dy = fy - sy;
+            const len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
+            const gap = 3;
+            const tx = Math.abs(ux) > 1e-6 ? ((s.width + c.width) / 2 + gap) / Math.abs(ux) : Infinity;
+            const ty = Math.abs(uy) > 1e-6 ? ((s.height + c.height) / 2 + gap) / Math.abs(uy) : Infinity;
+            const t = Math.min(tx, ty);
+            const vy = (s.height + c.height) / 2 + gap, hx = (s.width + c.width) / 2 + gap;
+            const sgy = uy >= 0 ? 1 : -1, sgx = ux >= 0 ? 1 : -1;
+            const tries = [[ux * t, uy * t], [0, sgy * vy], [0, -sgy * vy], [sgx * hx, 0]];
+            let pick = tries[0];
+            for (const [mx, my] of tries) {
+                const r = { left: sx + mx - c.width / 2, right: sx + mx + c.width / 2, top: sy + my - c.height / 2, bottom: sy + my + c.height / 2 };
+                const hit = fixed.some(f => ov(r, f)) || seats.some(o => o !== seat && ov(r, rects.get(o)));
+                if (!hit) { pick = [mx, my]; break; }
+            }
+            chip.style.marginLeft = pick[0].toFixed(0) + 'px';
+            chip.style.marginTop = pick[1].toFixed(0) + 'px';
         });
     }
 

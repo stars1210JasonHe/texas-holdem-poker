@@ -305,6 +305,23 @@ ALL_CHIPS_JS = r"""() => {
   return document.querySelectorAll('[data-seat] .bet').length;
 }"""
 
+CHIP_OVER_JS = r"""() => {
+  // L4c: no bet chip covers any seat (its own included: it must not hide the BOT tag or the name), the board or the pot
+  const chips = [...document.querySelectorAll('[data-seat] .bet')].filter(e => e.getBoundingClientRect().width > 0);
+  if (!chips.length) return ['no bet chip on screen'];
+  const seats = [...document.querySelectorAll('[data-seat]')].filter(e => e.getBoundingClientRect().width > 0);
+  const others = [['the board', document.querySelector('#communityCards')], ['the pot', document.querySelector('.tp-pot')]];
+  const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const out = [];
+  for (const c of chips) {
+    const cr = c.getBoundingClientRect(), mine = c.closest('[data-seat]');
+    const label = 'bet chip of seat ' + (mine ? mine.dataset.seat : '?');
+    for (const s of seats) if (ov(cr, s.getBoundingClientRect())) out.push(label + ' overlaps seat ' + s.dataset.seat + (s === mine ? ' (its own)' : ''));
+    for (const [name, e] of others) if (e && ov(cr, e.getBoundingClientRect())) out.push(label + ' overlaps ' + name);
+  }
+  return out;
+}"""
+
 CHIPS_OFF_JS = r"""() => {
   if (window.__realDisplayPlayers) { displayPlayers = window.__realDisplayPlayers; window.__realDisplayPlayers = null; }
   if (currentTableState && currentTableState.players) displayPlayers(currentTableState.players);
@@ -438,6 +455,7 @@ def _walk(browser, size, seats=6, whole=True):
             page.wait_for_timeout(1500)   # give a server push the chance to arrive: the freeze must hold through it
             _shot(page, f'{size}_{seats}', 'notice')
             found['my_turn']['L4n'] = page.evaluate(NOTICE_OVER_JS)
+            found['my_turn']['L4c'] = page.evaluate(CHIP_OVER_JS)
             still = page.evaluate("() => [...document.querySelectorAll('[data-seat] .bet')].filter(e => e.textContent.includes('9999')).length")
             if still != seats:
                 found['my_turn']['L4n'].append(f'worst-case chips still on screen at the measurement: {still} of {seats}')
@@ -498,7 +516,7 @@ def _walk(browser, size, seats=6, whole=True):
 def _failures(found, errors):
     bad = []
     for name, f in found.items():
-        for key in ('L1', 'L1n', 'L3', 'L3b', 'L4', 'L4n', 'L4s', 'L8', 'L9'):
+        for key in ('L1', 'L1n', 'L3', 'L3b', 'L4', 'L4c', 'L4n', 'L4s', 'L8', 'L9'):
             if f.get(key):
                 bad.append(f'{name} {key} {f[key][:6]}')
         if f['L2'] > 1:
