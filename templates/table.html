@@ -56,6 +56,9 @@
 
 .tp-stage { position: relative; flex: 1 1 0; min-height: 0; }
 .tp-center > #notifications { position: absolute; top: auto; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 8px; z-index: 40; width: max-content; max-width: calc(var(--cw) * 3 + 16px); }
+.tp-center > #notifications[data-slot="a2"] { margin-bottom: 40px; }
+.tp-center > #notifications[data-slot="b1"], .tp-center > #notifications[data-slot="b2"] { bottom: auto; top: 100%; margin-bottom: 0; margin-top: 8px; }
+.tp-center > #notifications[data-slot="b2"] { margin-top: 40px; }
 .tp-center > #notifications > :not(:last-child) { display: none; } /* only the newest notice is shown, so the stack cannot grow up into the top seat */
 .tp-center > #notifications > * { margin-bottom: 4px; padding: 6px 12px !important; font-size: 13px; }
 .tp-felt {
@@ -170,8 +173,6 @@
     /* phone: the seat area is the whole stage (wider than the felt); centres stay half a seat inside it */
     #playersArea { left: -57px; right: -57px; top: -47px; bottom: -47px; --seat-pad-x: calc(var(--seat-w) / 2 + 3px); --seat-pad-y: 36px; }
     #communityCards { gap: 4px; }
-    /* phone: bet chips sit at the board's height beside the felt, so lift the notice a row above them */
-    .tp-center > #notifications { margin-bottom: 40px; }
     .tp-seat { padding: 4px 6px 5px; font-size: .7rem; border-radius: 10px; }
     .tp-seat .st { display: none; }
     .tp-seat .st.fold, .tp-seat .st.allin { display: inline-block; }
@@ -298,7 +299,37 @@
     // 提示条放进桌面中央、底池下方：放在顶栏下会压住手机上的「添加机器人 / 离开牌桌」，放在桌面顶端会压住上方座位
     (function () {
         const center = document.querySelector('.tp-center'), box = document.getElementById('notifications');
-        if (center && box) center.appendChild(box);
+        if (!center || !box) return;
+        center.appendChild(box);
+        // Where a notice fits depends on the screen and on which seats have bet: try four slots (above the board, higher above,
+        // below the pot, lower below) and keep the first one that touches no seat and no bet chip; else the one touching fewest.
+        const SLOTS = ['a1', 'a2', 'b1', 'b2'];
+        const hits = () => {
+            const note = box.lastElementChild;
+            if (!note) return 0;
+            const n = note.getBoundingClientRect();
+            let k = 0;
+            document.querySelectorAll('#playersArea .tp-seat, #playersArea .tp-seat .bet').forEach(e => {
+                const r = e.getBoundingClientRect();
+                if (r.width && n.left < r.right - 1 && r.left < n.right - 1 && n.top < r.bottom - 1 && r.top < n.bottom - 1) k++;
+            });
+            return k;
+        };
+        let placing = false;
+        const place = () => {
+            if (placing || !box.lastElementChild) return;
+            placing = true;
+            let best = SLOTS[0], bestK = Infinity;
+            for (const sl of SLOTS) {
+                box.dataset.slot = sl;
+                const k = hits();
+                if (k < bestK) { best = sl; bestK = k; }
+                if (k === 0) break;
+            }
+            box.dataset.slot = best;
+            placing = false;
+        };
+        new MutationObserver(() => requestAnimationFrame(place)).observe(box, { childList: true });
     })();
     // Player-controlled strings (nicknames) must never reach innerHTML unescaped.
     function esc(text) {
