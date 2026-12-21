@@ -417,7 +417,7 @@ def _flop_check(page, click, check, seats, limit=150):
     return False
 
 
-def _walk(browser, size, seats=6, whole=True):
+def _walk(browser, size, seats=6, whole=True, resize=None):
     """Return ({page: {check: findings}}, page errors)."""
     ctx = _context(browser, size)
     page = ctx.new_page()
@@ -449,6 +449,13 @@ def _walk(browser, size, seats=6, whole=True):
                 found['my_turn']['L4c'] = page.evaluate(CHIP_OVER_JS)
                 if chips_on != seats:
                     found['my_turn']['L4c'].append(f'worst-case chips drawn on {chips_on} of {seats} seats')
+                if resize:
+                    # L4r: the window is resized mid-hand (seat rendering still frozen, so only a resize handler can move the
+                    # chips): they must still cover no seat, board or pot
+                    page.set_viewport_size({'width': resize[0], 'height': resize[1]})
+                    page.wait_for_timeout(700)
+                    _shot(page, f'{size}_{seats}', 'chips_resized')
+                    found['my_turn']['L4r'] = page.evaluate(CHIP_OVER_JS)
                 page.evaluate(CHIPS_OFF_JS)
                 if not _flop_check(page, click, check, seats):
                     found['flop'] = {'L2': 0, 'L6': 0, 'L4': ['no flop of my own reached in 150 s']}
@@ -524,7 +531,7 @@ def _walk(browser, size, seats=6, whole=True):
 def _failures(found, errors):
     bad = []
     for name, f in found.items():
-        for key in ('L1', 'L1n', 'L3', 'L3b', 'L4', 'L4c', 'L4n', 'L4s', 'L8', 'L9'):
+        for key in ('L1', 'L1n', 'L3', 'L3b', 'L4', 'L4c', 'L4n', 'L4r', 'L4s', 'L8', 'L9'):
             if f.get(key):
                 bad.append(f'{name} {key} {f[key][:6]}')
         if f['L2'] > 1:
@@ -553,6 +560,16 @@ def test_seat_counts(server, browser, size, seats):
     found, errors = _walk(browser, size, seats=seats, whole=False)
     assert {'my_turn', 'flop'} <= set(found), f'walk stopped early: {list(found)}'
     bad = _failures({k: found[k] for k in ('my_turn', 'flop')}, errors)
+    assert not bad, '\n'.join(bad)
+
+
+@pytest.mark.parametrize('seats', [6, 9])
+@pytest.mark.parametrize('size,resize', [('desktop', (780, 640)), ('laptop', (1000, 600))])
+def test_chips_after_resize(server, browser, size, resize, seats):
+    """L4r: shrink the window (staying above the phone breakpoint) with every seat holding a $9999 chip: the chips follow."""
+    found, errors = _walk(browser, size, seats=seats, whole=False, resize=resize)
+    assert 'L4r' in found.get('my_turn', {}), f'walk stopped early: {list(found)}'
+    bad = [f'L4r {x}' for x in found['my_turn']['L4r']]
     assert not bad, '\n'.join(bad)
 
 
