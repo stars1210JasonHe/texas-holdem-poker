@@ -1798,6 +1798,17 @@
         });
     }
 
+    // Seats are placed in percent, so they follow the window; the chips' offsets are pixels worked out in placeBets, so re-work them when the
+    // window is resized (one pass per frame, no server push needed).
+    let betsRaf = 0;
+    window.addEventListener('resize', () => {
+        cancelAnimationFrame(betsRaf);
+        betsRaf = requestAnimationFrame(() => {
+            const area = document.getElementById('playersArea');
+            if (area) placeBets(area);
+        });
+    });
+
     function displayMyCards(cards) {
         console.log('displayMyCards 调用，参数:', cards);
         const container = document.getElementById('myCards');
