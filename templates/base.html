@@ -154,33 +154,8 @@
             pointer-events: none;
         }
         .notification > * { font-size: 14px; padding: 10px 14px !important; }
-        /* ---- Type and label variants (owner picks one; switched by body.typo-a / body.typo-b, see the script after <body>) ----
-           A "card room": serif type like card indices; dealer button and blinds as physical tokens; status as plain words.
-           B "scoreboard": condensed tabular numerals lead; labels lose their boxes (dot + word); D / SB / BB as round tokens. */
-
-        /* A: card room */
-        body.typo-a { font-family: "Source Serif 4", "Noto Serif SC", "Songti SC", serif; font-feature-settings: "lnum", "tnum"; }
-        body.typo-a .ui-btn, body.typo-a nav a { font-family: "Source Serif 4", "Noto Serif SC", serif; font-weight: 600; letter-spacing: .01em; }
-        body.typo-a .poker-card { font-family: "Source Serif 4", serif; font-weight: 600; }
-        body.typo-a .tp-pot { font-family: "Source Serif 4", serif; font-weight: 600; font-size: 1.3em; }
-        body.typo-a .tp-seat .nm { font-weight: 600; }
-        body.typo-a .tp-seat .chips { font-weight: 600; font-size: 1.05em; }
-        body.typo-a .tp-seat .tag { border: 0; background: none; padding: 0; color: var(--muted); font-weight: 400; font-size: .72em; }
-        body.typo-a .tp-seat.me .tag.you { border: 0; color: var(--accent); }
-        body.typo-a .tp-seat .st { border: 0; padding: 0; font-weight: 600; }
-        body.typo-a .tp-seat .st.fold { color: var(--muted); }
-        body.typo-a .tp-seat .st.live { color: var(--accent); }
-        body.typo-a .tp-seat .mk i { width: 20px; height: 20px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center;
-            font-size: .62rem; line-height: 1; }
-        body.typo-a .tp-seat .mk .d { background: #f4f1e6; color: #1b1405; box-shadow: inset 0 0 0 2px #f4f1e6, inset 0 0 0 3px #1b1405;
-            font-family: "Source Serif 4", serif; font-weight: 700; font-size: .72rem; }
-        body.typo-a .tp-seat .mk .b { color: #fff; border: 0;
-            background: radial-gradient(circle, #2f6fd6 0 52%, transparent 53%),
-                        repeating-conic-gradient(#f4f1e6 0 15deg, #2f6fd6 15deg 45deg); font-size: .52rem; font-weight: 700; }
-        body.typo-a .tp-seat .bet { font-family: "Source Serif 4", serif; font-weight: 600; border-color: transparent;
-            padding-left: 20px; background:
-              radial-gradient(circle at 10px 50%, var(--accent) 0 4px, #1b1405 4.5px 5.5px, var(--accent) 6px 7px, transparent 7.5px), var(--rail); }
-
+        /* ---- Type and labels: "scoreboard" (owner's choice 2026-12-21, of two shown): condensed tabular numerals lead,
+           labels lose their boxes (dot + word for status), D / SB / BB as round tokens. ?typo=off shows the plain look. */
         /* B: scoreboard */
         body.typo-b { font-family: "Barlow Semi Condensed", system-ui, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
             font-feature-settings: "tnum"; }
@@ -203,16 +178,17 @@
 </head>
 <body class="min-h-screen">
     <script>
-        // Type/label variant: ?typo=a | b | off, remembered in localStorage. Fonts load only for the chosen variant.
+        // Type and labels: the scoreboard look by default; ?typo=off for the plain look, ?typo=on to return. Remembered.
         (function () {
             var FONTS = {
-                a: 'https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap',
                 b: 'https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&display=swap'
             };
             var q = new URLSearchParams(location.search).get('typo');
-            if (q === 'off') { localStorage.removeItem('pokerTypo'); q = null; }
+            if (q === 'off') { localStorage.setItem('pokerTypo', 'off'); q = null; }
+            if (q === 'on') { localStorage.removeItem('pokerTypo'); q = null; }
             else if (q && FONTS[q]) { localStorage.setItem('pokerTypo', q); }
-            var v = q || localStorage.getItem('pokerTypo');
+            var v = q || localStorage.getItem('pokerTypo') || 'b';
+            if (localStorage.getItem('pokerTypo') === 'a') v = 'b';
             if (!v || !FONTS[v]) return;
             var l = document.createElement('link');
             l.rel = 'stylesheet'; l.href = FONTS[v];
