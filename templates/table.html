@@ -55,7 +55,9 @@
 .tp-btn.danger { color: var(--t-fold); }
 
 .tp-stage { position: relative; flex: 1 1 0; min-height: 0; }
-.tp-stage > #notifications { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 40; }
+.tp-center > #notifications { position: absolute; top: auto; bottom: 100%; left: 50%; transform: translateX(-50%); margin-bottom: 8px; z-index: 40; width: max-content; max-width: calc(var(--cw) * 3 + 16px); }
+.tp-center > #notifications > :not(:last-child) { display: none; } /* only the newest notice is shown, so the stack cannot grow up into the top seat */
+.tp-center > #notifications > * { margin-bottom: 4px; padding: 6px 12px !important; font-size: 13px; }
 .tp-felt {
     position: absolute; top: 44px; bottom: 44px; left: 90px; right: 90px;
     border-radius: 50%;
@@ -291,10 +293,10 @@
 <script src="/static/js/preflop_equity_nlhe.js"></script>
 <script src="/static/js/hand_analysis.js"></script>
 <script>
-    // 提示条放进牌桌区域顶端：它在页面顶栏下方居中，会压在手机上的「添加机器人 / 离开牌桌」上
+    // 提示条放进桌面中央、底池下方：放在顶栏下会压住手机上的「添加机器人 / 离开牌桌」，放在桌面顶端会压住上方座位
     (function () {
-        const stage = document.querySelector('.tp-stage'), box = document.getElementById('notifications');
-        if (stage && box) stage.appendChild(box);
+        const center = document.querySelector('.tp-center'), box = document.getElementById('notifications');
+        if (center && box) center.appendChild(box);
     })();
     // Player-controlled strings (nicknames) must never reach innerHTML unescaped.
     function esc(text) {
@@ -554,17 +556,6 @@
         if (playersArea) {
             console.log('👥 玩家显示区域HTML:', playersArea.innerHTML);
             
-            // 手动测试显示机器人
-            setTimeout(() => {
-                console.log('🧪 手动测试显示机器人...');
-                const testPlayers = [
-                    { id: 'test1', nickname: 'hyq', chips: 1000, is_bot: false, status: 'waiting' },
-                    { id: 'test2', nickname: '🤖 新手1', chips: 1000, is_bot: true, status: 'waiting' },
-                    { id: 'test3', nickname: '🤖 老司机2', chips: 1000, is_bot: true, status: 'waiting' }
-                ];
-                
-                displayPlayers(testPlayers);
-            }, 2000);
         }
 
         // 检查是否 test 账号，显示胜率计算器按钮
@@ -1425,7 +1416,7 @@
                                     
                                     <!-- 牌型 -->
                                     <div class="flex-1">
-                                        <span class="text-yellow-400 font-semibold">${player.hand_description}</span>
+                                        <span class="text-yellow-400 font-semibold">${esc(player.hand_description)}</span>
                                     </div>
                                 </div>
                             </div>
@@ -1496,7 +1487,7 @@
                     ` : ''}
                     ${winner.hand_description ? `
                         <div class="text-yellow-300 text-sm font-semibold">
-                            ${winner.hand_description}
+                            ${esc(winner.hand_description)}
                         </div>
                     ` : ''}
                 </div>
@@ -1888,32 +1879,21 @@
     }
 
     function createCardElement(card, isBack = false) {
-        console.log('createCardElement 调用，参数:', { card, isBack });
+        // 牌的外观全部来自 base.html 的 .poker-card / .poker-card-back，尺寸由 .tp 的 --cw / --cw-hero 决定
         const cardDiv = document.createElement('div');
-        cardDiv.className = 'w-16 h-24 rounded-lg border-2 flex items-center justify-center text-lg font-bold';
-        
         if (isBack || !card) {
-            // 牌背面
-            cardDiv.className += ' bg-blue-600 border-blue-400 text-white';
+            cardDiv.className = 'poker-card poker-card-back';
             cardDiv.textContent = '🂠';
-            console.log('创建牌背面');
         } else {
-            // 牌正面 - 处理 card.to_dict() 格式
-            const suit = card.suit;
-            const rank = card.rank;
-            console.log('牌正面数据:', { suit, rank });
-            
-            const isRed = suit === '♥' || suit === '♦';
-            cardDiv.className += ` bg-white border-gray-300 ${isRed ? 'text-red-500' : 'text-black'}`;
+            const isRed = card.suit === '♥' || card.suit === '♦';
+            cardDiv.className = 'poker-card ' + (isRed ? 'card-suit-red' : 'card-suit-black');
             cardDiv.innerHTML = `
                 <div class="text-center">
-                    <div class="text-sm">${rank}</div>
-                    <div class="text-lg">${suit}</div>
+                    <div>${esc(card.rank)}</div>
+                    <div>${esc(card.suit)}</div>
                 </div>
             `;
-            console.log('创建牌正面:', { rank, suit, isRed });
         }
-        
         return cardDiv;
     }
 
@@ -2236,7 +2216,7 @@
                         <div class="space-y-1 text-xs">
                             ${summaryData.hand_type_distribution.slice(0, 5).map(hand => `
                                 <div class="flex justify-between">
-                                    <span class="text-gray-300">${hand.hand_type}</span>
+                                    <span class="text-gray-300">${esc(hand.hand_type)}</span>
                                     <span class="text-yellow-400">${hand.count}次 (${hand.percentage}%)</span>
                                 </div>
                             `).join('')}
@@ -2397,7 +2377,7 @@
                                                         ${opponent.is_bot ? '🤖' : '👤'} ${esc(opponent.nickname)}
                                                     </span>
                                                     <span class="text-gray-400">
-                                                        #${opponent.rank_position} ${opponent.hand_description}
+                                                        #${opponent.rank_position} ${esc(opponent.hand_description)}
                                                     </span>
                                                 </div>
                                             `).join('')}
