@@ -170,6 +170,8 @@
     /* phone: the seat area is the whole stage (wider than the felt); centres stay half a seat inside it */
     #playersArea { left: -57px; right: -57px; top: -47px; bottom: -47px; --seat-pad-x: calc(var(--seat-w) / 2 + 3px); --seat-pad-y: 36px; }
     #communityCards { gap: 4px; }
+    /* phone: bet chips sit at the board's height beside the felt, so lift the notice a row above them */
+    .tp-center > #notifications { margin-bottom: 40px; }
     .tp-seat { padding: 4px 6px 5px; font-size: .7rem; border-radius: 10px; }
     .tp-seat .st { display: none; }
     .tp-seat .st.fold, .tp-seat .st.allin { display: inline-block; }
