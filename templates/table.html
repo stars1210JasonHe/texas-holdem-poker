@@ -60,7 +60,7 @@
 .tp-center > #notifications[data-slot="b1"], .tp-center > #notifications[data-slot="b2"] { bottom: auto; top: 100%; margin-bottom: 0; margin-top: 8px; }
 .tp-center > #notifications[data-slot="b2"] { margin-top: 40px; }
 .tp-center > #notifications > :not(:last-child) { display: none; } /* only the newest notice is shown, so the stack cannot grow up into the top seat */
-.tp-center > #notifications > * { margin-bottom: 4px; padding: 6px 12px !important; font-size: 13px; }
+.tp-center > #notifications > * { margin-bottom: 4px; padding: 6px 12px !important; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* one line: a wrapped notice is tall enough to reach the chips above and below it */
 .tp-felt {
     position: absolute; top: 44px; bottom: 44px; left: 90px; right: 90px;
     border-radius: 50%;
@@ -167,7 +167,10 @@
 
 @media (min-width: 900px) { .tp-more { grid-template-columns: 1fr 1fr; } .tp-more .wide { grid-column: 1 / -1; } }
 @media (max-width: 700px) {
-    .tp { --cw: 40px; --cw-hero: 56px; --seat-w: 104px; }
+    .tp { --cw: 48px; --cw-hero: 60px; --seat-w: 104px; }
+    /* phone: bigger faces, the rank and suit at about 17 px on the board and 18 px in my hand */
+    #communityCards .poker-card { font-size: calc(var(--cw) * .36); }
+    #myCards .poker-card { font-size: calc(var(--cw-hero) * .3); }
     .tp-main { padding: 0 6px var(--bar-h); }
     .tp-felt { left: 50px; right: 50px; top: 40px; bottom: 40px; border-width: 7px; }
     /* phone: the seat area is the whole stage (wider than the felt); centres stay half a seat inside it */
@@ -329,7 +332,11 @@
             box.dataset.slot = best;
             placing = false;
         };
-        new MutationObserver(() => requestAnimationFrame(place)).observe(box, { childList: true });
+        const again = () => requestAnimationFrame(place);
+        new MutationObserver(again).observe(box, { childList: true });
+        // seats are redrawn on every state push (bets come and go), so the slot is re-picked then too
+        const seats = document.getElementById('playersArea');
+        if (seats) new MutationObserver(again).observe(seats, { childList: true });
     })();
     // Player-controlled strings (nicknames) must never reach innerHTML unescaped.
     function esc(text) {
