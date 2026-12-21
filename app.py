@@ -134,6 +134,7 @@ tables: Dict[str, Table] = {}
 players: Dict[str, Player] = {}
 player_sessions: Dict[str, str] = {}  # session_id -> player_id
 MAX_CHIPS = 1_000_000_000   # upper bound for initial stacks and blinds
+MAX_TABLES = max(0, auth._int_env('POKER_MAX_TABLES', 0))   # open tables at once on this server; 0 = no limit
 session_tables: Dict[str, str] = {}   # session_id -> table_id
 
 # 游戏日志状态管理
@@ -1633,6 +1634,10 @@ def handle_create_table(data):
             emit('error', {'message': busy})
             return
         
+        if MAX_TABLES and len(tables) >= MAX_TABLES:
+            emit('error', {'message': '服务器上的牌桌已满，请稍后再试，或加入已有的牌桌'})
+            return
+
         # 获取创建参数
         title = data.get('name', data.get('title', '新牌桌')).strip()
         max_players = int(data.get('max_players', 9))

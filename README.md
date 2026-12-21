@@ -204,6 +204,8 @@ action-music.mp3   # 紧张时刻音乐
 | `POKER_COOKIE_SECURE` | `0` | `1` = 会话 cookie 只走 https |
 | `POKER_ALLOWED_ORIGINS` | 同源 | 除本站外，还允许打开游戏 socket 的网页来源（逗号分隔；本站始终允许），`*` = 任何来源 |
 | `POKER_LOGIN_MAX_FAILS` / `POKER_LOGIN_WINDOW_S` | `5` / `900` | 登录失败限流（每个地址+昵称；每个地址 ×4） |
+| `POKER_TRUSTED_PROXIES` | `0` | 前面有几层反向代理；限流按代理写的 `X-Forwarded-For` 取玩家地址。`0` = 不看这个头 |
+| `POKER_MAX_TABLES` | `0` | 同时最多开几张牌桌；`0` = 不限 |
 | `POKER_ABSENT_TOURNAMENT` | `blind_off` | 锦标赛里不在线的玩家：`blind_off` 照常发牌、交盲注，自动过牌/弃牌，直到回来或输光；`eliminate` 超时后离开 |
 | `POKER_RESTORE_ABSENT_TIMEOUT` | `300` | `eliminate` 模式：重启后没回来的玩家多少秒后离开（`0` = 不离开） |
 | `POKER_RECONNECT_GRACE` | `30` | 断线后保留座位的秒数（现金桌，及 `eliminate` 模式） |
@@ -422,6 +424,8 @@ still works. To protect a name, register it with a password on the start page.
 | `POKER_COOKIE_SECURE` | `0` | `1` = session cookie over https only |
 | `POKER_ALLOWED_ORIGINS` | same origin | page origins allowed to open the game socket in addition to the server's own (comma-separated; the own origin is always allowed); `*` = any |
 | `POKER_LOGIN_MAX_FAILS` / `POKER_LOGIN_WINDOW_S` | `5` / `900` | login failures allowed per address+name (×4 per address) per window |
+| `POKER_TRUSTED_PROXIES` | `0` | number of reverse proxies in front; the rate limits then take the player's address from the `X-Forwarded-For` the proxy wrote. `0` = header ignored |
+| `POKER_MAX_TABLES` | `0` | most tables open at once; `0` = no limit |
 | `POKER_ABSENT_TOURNAMENT` | `blind_off` | an absent tournament player: `blind_off` = dealt in, posts blinds, checked/folded automatically until back or bust; `eliminate` = leaves after a timeout |
 | `POKER_RESTORE_ABSENT_TIMEOUT` | `300` | `eliminate`: seconds a player restored after a restart has to come back (`0` = never removed) |
 | `POKER_RECONNECT_GRACE` | `30` | seconds a disconnected player keeps the seat (cash tables, and `eliminate` mode) |
@@ -482,8 +486,8 @@ server {
 
 - **Guest names are not protected**: while a guest name is free, whoever types it uses its chips (see "Accounts
   and server settings"). Register an account to protect a name.
-- **Login rate limits live in memory**: they reset on a restart, and behind a reverse proxy they count the proxy's
-  address.
+- **Login rate limits live in memory**: they reset on a restart. Behind a reverse proxy set `POKER_TRUSTED_PROXIES`,
+  otherwise all players share the proxy's address and one person's failures block everyone.
 - **The card-tracking assistant is removed**: the original showed its button only for the nickname `test` and read a
   `has_helper` database column that never existed, so it worked for nobody. The hand-analysis panel in bot practice
   already shows the board and the remaining counts; a card tracker may return as an option of that panel.

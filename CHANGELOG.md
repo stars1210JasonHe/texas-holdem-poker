@@ -6,6 +6,12 @@ This file records the changes made in this fork relative to the upstream reposit
 
 ---
 
+## 2026-12-22 — 手机牌桌重排；公网服务器设置 / Phone table layout; settings for a public server
+
+- 手机浏览器的页面比屏幕矮（393x671 左右），座位曾盖住公共牌。座位牌改为两行、标题栏省一行、提示条移到标题处、“下一轮”投票条放到底部；下注金额行改在操作栏里，不再挡住自己的手牌。 A phone browser's page is shorter than the screen (about 393x671) and seats covered the board. Seat plates are two lines, the title bar is one line shorter, notices use the title's place, the next-round vote sits at the bottom, and the bet amount row opens inside the action bar instead of over the player's own cards.
+- `tests/test_browser_layout.py`：新增 `test_phone_sweep`（5 种页面大小 x 2-9 个座位 x 打牌/投票）。 New `test_phone_sweep` (5 page sizes x 2-9 seats x play/vote).
+- 新设置 `POKER_MAX_TABLES`、`POKER_TRUSTED_PROXIES`（默认 0，行为不变）。 New settings `POKER_MAX_TABLES` and `POKER_TRUSTED_PROXIES` (default 0, behaviour unchanged).
+
 ## 2026-12-16 — 专家机器人河牌求解：按对手翻前观察频率构建范围（默认关闭） / EXPERT river solve: opponent ranges from observed preflop frequencies (off by default)
 
 按 `docs/bots_expert/EXPECTED_FREQ_RANGE.md` 的预注册实现。默认值不变；不使用新选项时行为不变（golden master 与设置关闭时的对局摘要不变）。 Implements the pre-registration in `docs/bots_expert/EXPECTED_FREQ_RANGE.md`. No default changes; with the new options unused, behaviour is unchanged (golden master and setting-off hand digests unchanged).

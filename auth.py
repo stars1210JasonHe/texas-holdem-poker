@@ -150,7 +150,17 @@ login_limit = RateLimiter(LOGIN_MAX_FAILS, LOGIN_WINDOW_S)
 ip_limit = RateLimiter(LOGIN_MAX_FAILS * 4, LOGIN_WINDOW_S)
 
 
+# How many reverse proxies stand in front of the app (0 = none, the header is ignored: anyone could write it).
+TRUSTED_PROXIES = max(0, _int_env('POKER_TRUSTED_PROXIES', 0))
+
+
 def client_ip() -> str:
+    """The address the rate limits count. Behind N trusted proxies: the Nth X-Forwarded-For entry from the right, the
+    one the outermost trusted proxy wrote; entries further left come from the client and are not used."""
+    if TRUSTED_PROXIES:
+        hops = [h.strip() for h in ','.join(request.headers.getlist('X-Forwarded-For')).split(',') if h.strip()]
+        if len(hops) >= TRUSTED_PROXIES:
+            return hops[-TRUSTED_PROXIES]
     return request.remote_addr or '?'
 
 

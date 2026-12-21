@@ -49,9 +49,10 @@ import pytest
 pytestmark = pytest.mark.skipif(os.environ.get('SKIP_BROWSER') == '1', reason='SKIP_BROWSER=1')
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SIZES = {'desktop': (1440, 900), 'laptop': (1366, 768), 'phone': (390, 844), 'landscape': (844, 390)}
-FULL = ('desktop', 'laptop', 'phone')            # sizes that get L3 / L4 as well
-MOBILE = ('phone', 'landscape')
+SIZES = {'desktop': (1440, 900), 'laptop': (1366, 768), 'phone': (390, 844), 'landscape': (844, 390),
+         'phone_browser': (393, 671), 'phone_small': (360, 640)}
+FULL = ('desktop', 'laptop', 'phone', 'phone_browser', 'phone_small')            # sizes that get L3 / L4 as well
+MOBILE = ('phone', 'landscape', 'phone_browser', 'phone_small')
 SHOT_DIR = os.environ.get('POKER_LAYOUT_SHOTS')   # optional: save one full-page screenshot per page and size
 XSS_TITLE = '<img src=x onerror=__x=1>'          # 25 characters, inside the title field's maxlength of 30
 
@@ -208,6 +209,8 @@ BET_PANEL_JS = r"""() => {
     if (r.top < 0 || r.left < 0 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5)
       out.push(`${id} outside view (top ${Math.round(r.top)} bottom ${Math.round(r.bottom)} of ${innerHeight})`);
   }
+  // a player choosing an amount must still see their own cards
+  if (area.getBoundingClientRect().top < document.querySelector('#myCards').getBoundingClientRect().bottom - 1) out.push('bet panel covers my cards');
   return out;
 }"""
 
@@ -310,7 +313,8 @@ CHIP_OVER_JS = r"""() => {
   const chips = [...document.querySelectorAll('[data-seat] .bet')].filter(e => e.getBoundingClientRect().width > 0);
   if (!chips.length) return ['no bet chip on screen'];
   const seats = [...document.querySelectorAll('[data-seat]')].filter(e => e.getBoundingClientRect().width > 0);
-  const others = [['the board', document.querySelector('#communityCards')], ['the pot', document.querySelector('.tp-pot')]];
+  const others = [['the board', document.querySelector('#communityCards')], ['the pot', document.querySelector('.tp-pot')],
+                  ['the numbers line', document.querySelector('.tp-info')], ['my cards', document.querySelector('#myCards')]];
   const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
   const out = [];
   for (const c of chips) {
@@ -318,6 +322,7 @@ CHIP_OVER_JS = r"""() => {
     const label = 'bet chip of seat ' + (mine ? mine.dataset.seat : '?');
     for (const s of seats) if (ov(cr, s.getBoundingClientRect())) out.push(label + ' overlaps seat ' + s.dataset.seat + (s === mine ? ' (its own)' : ''));
     for (const [name, e] of others) if (e && ov(cr, e.getBoundingClientRect())) out.push(label + ' overlaps ' + name);
+    for (const d of chips.slice(chips.indexOf(c) + 1)) if (ov(cr, d.getBoundingClientRect())) out.push(label + ' overlaps another bet chip');
   }
   return out;
 }"""
@@ -560,6 +565,59 @@ def test_seat_counts(server, browser, size, seats):
     found, errors = _walk(browser, size, seats=seats, whole=False)
     assert {'my_turn', 'flop'} <= set(found), f'walk stopped early: {list(found)}'
     bad = _failures({k: found[k] for k in ('my_turn', 'flop')}, errors)
+    assert not bad, '\n'.join(bad)
+
+
+SWEEP_JS = r"""([n, vote]) => {
+  // n seats drawn at their widest and tallest: $9999 bet, a position mark, folded, $10000 stack; me first, as the page draws it
+  const ps = currentTableState.players, me = ps.find(p => p.id === myPlayerId);
+  const list = [me].concat(ps.filter(p => p !== me)).slice(0, n);
+  if (list.length !== n) return -1;
+  window.__realDisplayPlayers = window.__realDisplayPlayers || displayPlayers;
+  document.querySelector('#nextRoundVote').classList.toggle('hidden', !vote);
+  document.querySelector('#actionButtons').classList.toggle('hidden', vote);
+  window.__realDisplayPlayers(list.map((p, i) => Object.assign({}, p, {current_bet: 9999, chips: 10000,
+    is_dealer: i % 3 === 0, is_small_blind: i % 3 === 1, is_big_blind: i % 3 === 2, status: i ? 'folded' : 'playing'})));
+  displayPlayers = function () {};
+  return document.querySelectorAll('[data-seat] .bet').length;
+}"""
+BAR_OVER_CARDS_JS = r"""() => {
+  const c = document.querySelector('#myCards').getBoundingClientRect();
+  return ['#nextRoundVote', '#actionButtons'].map(q => document.querySelector(q)).filter(e => !e.classList.contains('hidden'))
+    .filter(b => b.getBoundingClientRect().top < c.bottom - 1).map(b => '#' + b.id + ' covers my cards');
+}"""
+# page sizes seen by a phone browser: full screen, with its bars collapsed, with its bars showing, and small phones
+PHONE_PAGES = [(390, 844), (393, 750), (393, 671), (375, 667), (360, 640)]
+
+
+def test_phone_sweep(server, browser):
+    """L4p: every seat count 2-9 on every phone page size, in play and with the next-round vote showing: no seat, chip or
+    notice covers the board, the pot or a seat, and my cards end above the bottom bar."""
+    ctx = _context(browser, 'phone_browser')
+    page = ctx.new_page()
+    page.on('dialog', lambda d: d.accept('3'))
+    bad, cells = [], 0
+    try:
+        _enter_table(page, lambda *a, **k: page.wait_for_timeout(600), 'phone_browser', 9, 'sweep')
+        for w, h in PHONE_PAGES:
+            page.set_viewport_size({'width': w, 'height': h})
+            for n in range(2, 10):
+                for vote in (False, True):
+                    drawn = page.evaluate(SWEEP_JS, [n, vote])
+                    page.evaluate(NOTICE_JS)
+                    page.wait_for_timeout(350)
+                    res = (page.evaluate(SEATS_JS, n) + page.evaluate(CHIP_OVER_JS) + page.evaluate(NOTICE_OVER_JS)
+                           + page.evaluate(BAR_OVER_CARDS_JS))
+                    if drawn != n:
+                        res.append(f'{drawn} seats drawn')
+                    if n in (6, 9):
+                        _shot(page, f'sweep_{w}x{h}_{n}', 'vote' if vote else 'play')
+                    page.evaluate(NOTICE_OFF_JS)
+                    cells += 1
+                    bad += [f'{w}x{h} {n} seats{" vote" if vote else ""}: {x}' for x in res]
+    finally:
+        ctx.close()
+    assert cells == len(PHONE_PAGES) * 8 * 2
     assert not bad, '\n'.join(bad)
 
 
