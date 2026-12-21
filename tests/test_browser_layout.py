@@ -442,6 +442,14 @@ def _walk(browser, size, seats=6, whole=True):
         check('my_turn', extra=extra)
         if not whole:
             if full:
+                # L4c at every seat count: all seats drawn with a $9999 chip, the chips cover no seat, board or pot
+                chips_on = page.evaluate(ALL_CHIPS_JS)
+                page.wait_for_timeout(600)
+                _shot(page, f'{size}_{seats}', 'chips')
+                found['my_turn']['L4c'] = page.evaluate(CHIP_OVER_JS)
+                if chips_on != seats:
+                    found['my_turn']['L4c'].append(f'worst-case chips drawn on {chips_on} of {seats} seats')
+                page.evaluate(CHIPS_OFF_JS)
                 if not _flop_check(page, click, check, seats):
                     found['flop'] = {'L2': 0, 'L6': 0, 'L4': ['no flop of my own reached in 150 s']}
             return found, errors
