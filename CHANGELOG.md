@@ -12,6 +12,7 @@ This file records the changes made in this fork relative to the upstream reposit
 - `tests/test_browser_layout.py`：新增 `test_phone_sweep`（9 种页面大小 x 2-9 个座位 x 打牌/投票）。 New `test_phone_sweep` (9 page sizes x 2-9 seats x play/vote).
 - 修复：服务端拒绝一个动作（例如加注低于最小值）时没有任何回应，而页面已收起按钮，牌桌从此停住。现在会还回行动权并说明原因；页面也会先检查金额。 Fix: a refused action (a raise below the minimum, say) got no answer while the page had already hidden its buttons, so the table stopped for good. The turn is now given back with the reason, and the page checks the amount first. Test: `tests/test_refused_action.py`.
 - 修复：第二个人坐下时，已在桌上的人的页面会丢掉牌桌状态、看不到新来的人（从第一版起就有）；有人离开时其他人的页面不再整页刷新。 Fix: when a second person sat down, the pages of those already seated lost their table state and never showed the newcomer (since the first version); when someone leaves, the others' pages no longer reload. Test: `tests/test_browser_people.py` (three people, each in their own browser).
+- 选座窗口重做（居中、大按钮、已占座位写上名字）；创建房间时选中的玩法会高亮，iPhone 上的下拉框不再是白底白字。 The seat window is a proper dialog (large buttons, taken seats show the name); in the create-room form the chosen game is highlighted and drop-downs are readable on an iPhone.
 - 手机横屏和小屏手机（375x553）有自己的布局：自己的牌、公共牌、所有座位和按钮都在一屏内。 Phones held sideways and small phones (375x553) have their own layout: my cards, the board, every seat and the buttons on one screen.
 - 新设置 `POKER_MAX_TABLES`、`POKER_TRUSTED_PROXIES`（默认 0，行为不变）。 New settings `POKER_MAX_TABLES` and `POKER_TRUSTED_PROXIES` (default 0, behaviour unchanged).
 

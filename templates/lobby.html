@@ -56,6 +56,26 @@
 {% endblock %}
 
 {% block content %}
+<style>
+/* create-room form: the chosen kind of game must stand out; an iPhone draws a drop-down with its own light background, on which the
+   white text could not be read, so the drop-downs are drawn here */
+#createTableForm input.peer:checked + div { border-color: var(--call) !important; background: rgba(48, 164, 108, .18) !important; }
+#createTableForm select { -webkit-appearance: none; appearance: none; color: var(--text); padding-right: 28px;
+    background: var(--surface-2) linear-gradient(45deg, transparent 50%, var(--muted) 50%) calc(100% - 17px) 55% / 6px 6px no-repeat;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+    background-position: calc(100% - 17px) 55%, calc(100% - 11px) 55%; }
+@media (max-width: 700px) { #createTableForm input:not(.peer), #createTableForm select { font-size: 16px; } }   /* smaller, and an iPhone zooms in on a tap */
+/* choosing a seat before joining a room */
+#seatPicker { position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; padding: 16px; }
+#seatPicker .box { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; width: 100%; max-width: 420px; max-height: 100%; overflow-y: auto; }
+#seatPicker .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+#seatPicker h3 { font-size: 1.1rem; font-weight: 700; color: var(--text); }
+#seatPicker .close { width: 44px; height: 44px; margin: -8px -8px -8px 0; font-size: 1.5rem; color: var(--muted); }
+#seatPicker .seats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+#seatPicker .seat-btn { min-height: 56px; border-radius: 10px; border: 1px solid var(--call); background: var(--surface-2); color: var(--text); font-weight: 600; padding: 6px; }
+#seatPicker .seat-btn small { display: block; font-weight: 400; font-size: .75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#seatPicker .seat-btn:disabled { border-color: var(--border); opacity: .55; cursor: not-allowed; }
+</style>
 <div class="min-h-screen bg-gray-900 py-8">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <!-- 大厅标题和状态 -->
@@ -935,26 +955,28 @@
                 const players = data.players || [];
                 // 获取最大玩家数
                 const maxPlayers = data.max_players || 6;
-                // 构建座位占用信息
-                const occupied = new Array(maxPlayers).fill(false);
-                players.forEach(p => {
-                    if (typeof p.position === 'number') occupied[p.position] = true;
-                });
-                // 弹窗选座
-                let html = '<div style="padding:16px;">请选择座位：<br><br>';
-                for (let i = 0; i < maxPlayers; i++) {
-                    html += `<button class="seat-btn" data-pos="${i}" ${occupied[i] ? 'disabled style="opacity:0.5;"' : ''}>座位${i+1}</button> `;
-                }
-                html += '</div>';
+                const taken = new Map();   // seat -> who sits there
+                players.forEach(p => { if (typeof p.position === 'number') taken.set(p.position, p.nickname || ''); });
+                // 弹窗选座（昵称只用 textContent 写入）
                 const modal = document.createElement('div');
-                modal.innerHTML = html;
-                modal.style.position = 'fixed';
-                modal.style.left = '0';
-                modal.style.top = '0';
-                modal.style.width = '100vw';
-                modal.style.height = '100vh';
-                modal.style.background = 'rgba(0,0,0,0.5)';
-                modal.style.zIndex = 9999;
+                modal.id = 'seatPicker';
+                modal.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="seatPickerTitle">
+                    <div class="head"><h3 id="seatPickerTitle"></h3><button type="button" class="close" aria-label="×">&times;</button></div>
+                    <div class="seats"></div></div>`;
+                modal.querySelector('h3').textContent = I18N.t('选择座位');
+                for (let i = 0; i < maxPlayers; i++) {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'seat-btn';
+                    b.dataset.pos = i;
+                    b.disabled = taken.has(i);
+                    const no = document.createElement('span'), who = document.createElement('small');
+                    no.textContent = I18N.t('座位{0}', i + 1);
+                    who.textContent = taken.has(i) ? taken.get(i) : I18N.t('空位');
+                    b.append(no, who);
+                    modal.querySelector('.seats').appendChild(b);
+                }
+                modal.querySelector('.close').onclick = () => modal.remove();
                 modal.onclick = e => { if (e.target === modal) document.body.removeChild(modal); };
                 modal.querySelectorAll('.seat-btn').forEach(btn => {
                     btn.onclick = function(e) {

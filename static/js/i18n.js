@@ -94,6 +94,7 @@
         '活跃房间': 'Active Rooms',
         '玩家': 'Players',
         '选择座位': 'Choose a seat',
+        '空位': 'Free',
         '请选择座位：': 'Please choose a seat:',
         '座位{0}': 'Seat {0}',
         '成功加入房间！': 'Joined the room!',

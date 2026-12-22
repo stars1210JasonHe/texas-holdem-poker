@@ -1,7 +1,7 @@
 """Several people at one table, each in their own phone browser. Every other browser test plays one person against bots, so nobody noticed
 that the page of those already seated never showed a second person sitting down (found 2026-12-22 on a public server, there since the
 first version)."""
-import re, time, uuid
+import os, re, time, uuid
 
 import pytest
 
@@ -10,6 +10,13 @@ from test_browser_layout import BASE, browser, server, pytestmark   # noqa: F401
 SHOWN = "s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }"
 SEES = "() => [...document.querySelectorAll('[data-seat] .nm > span:first-child')].map(e => e.textContent.trim()).sort()"
 MONEY = "() => currentTableState.players.reduce((s, p) => s + p.chips, 0) + currentTableState.pot"
+SEAT_WINDOW = """() => {
+  const b = [...document.querySelectorAll('#seatPicker .seat-btn')], bad = [];
+  b.forEach((e, i) => { const r = e.getBoundingClientRect(), t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    if (r.height < 44 || r.width < 44) bad.push(i + ' small'); if (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight) bad.push(i + ' off screen');
+    if (!e.contains(t) && !e.disabled) bad.push(i + ' covered'); });
+  return {n: b.length, taken: b.filter(e => e.disabled).map(e => e.querySelector('small').textContent), bad};
+}"""
 DONE = "div.fixed button:has-text('确定')"
 
 
@@ -65,12 +72,23 @@ def test_three_people(server, browser):
         ann.locator('#createTableForm button[type=submit]').tap()
         ann.wait_for_url('**/table/**', timeout=20000)
         ready(ann, 1)
-        bob.goto(ann.url)
+        # Bob comes the way a guest does: the room list, then the seat window
+        tid = ann.url.rsplit('/', 1)[-1]
+        bob.reload()
+        bob.locator(f'button[onclick*="{tid}"]').first.tap(timeout=20000)
+        bob.wait_for_selector('#seatPicker .seat-btn', timeout=10000)
+        seats = bob.evaluate(SEAT_WINDOW)
+        assert seats == {'n': 6, 'taken': [a], 'bad': []}, seats
+        if os.environ.get('POKER_LAYOUT_SHOTS'):
+            bob.screenshot(path=os.path.join(os.environ['POKER_LAYOUT_SHOTS'], 'seat_window.png'))
+        bob.locator('#seatPicker .seat-btn:not([disabled])').nth(1).tap()
+        bob.wait_for_url('**/table/**', timeout=15000)
         ready(bob, 2)
         ready(ann, 2)                                   # those already seated see the newcomer
         cat.goto(ann.url)
         for p in people:
             ready(p, 3)
+        assert ann.evaluate(SHOWN, '#startHandBtn'), 'the host has no start button'
         assert all(p.evaluate(SEES) == sorted([a, b, c]) for p in people), [p.evaluate(SEES) for p in people]
 
         ann.locator('#startHandBtn').tap()
