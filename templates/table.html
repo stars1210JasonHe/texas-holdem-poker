@@ -166,12 +166,12 @@
 #handAnalysisPanel { background: var(--t-surface); border-color: var(--t-border); }
 
 @media (min-width: 900px) { .tp-more { grid-template-columns: 1fr 1fr; } .tp-more .wide { grid-column: 1 / -1; } }
-@media (max-width: 700px) {
+@media (max-width: 700px), (orientation: landscape) and (max-height: 480px) {
     .tp { --cw: 48px; --cw-hero: 60px; --seat-w: 104px; }
     /* phone: bigger faces, the rank and suit at about 17 px on the board and 18 px in my hand */
     #communityCards .poker-card { font-size: calc(var(--cw) * .36); }
     #myCards .poker-card { font-size: calc(var(--cw-hero) * .3); }
-    .tp-main { padding: 0 6px var(--bar-h); }
+    .tp-main { padding: 0 6px var(--bar-h); min-height: 30rem; }
     .tp-felt { left: 50px; right: 50px; top: 40px; bottom: 40px; border-width: 7px; }
     /* phone: the seat area is the whole stage (wider than the felt); centres stay half a seat inside it */
     #playersArea { left: -57px; right: -57px; top: -47px; bottom: -47px; --seat-pad-x: calc(var(--seat-w) / 2 + 3px); --seat-pad-y: 25px; }
@@ -205,6 +205,32 @@
     .tp-btn { padding: 5px 9px; font-size: .74rem; }
     #actionButtons .acts button { font-size: .85rem; padding: 0 4px; }
     .tp-hero > label { display: none; }
+}
+/* small phone held upright with the browser's bars showing (an iPhone SE page is 375x553): everything one size down */
+@media (max-width: 700px) and (max-height: 620px) {
+    .tp { --cw: 40px; --cw-hero: 50px; --seat-w: 88px; --bar-h: 3.75rem; }
+    :root { --nav-h: 44px; }
+    #communityCards .poker-card { font-size: calc(var(--cw) * .4); }
+    #myCards .poker-card { font-size: calc(var(--cw-hero) * .34); }
+    .tp-hero { padding: 3px 0; min-height: calc(var(--cw-hero) * 1.4 + 6px); }
+    .tp-pot { font-size: .95rem; }
+}
+/* phone on its side: the page is only 330-390 px high. No top bar (leaving the table is in the line below it), one line for title,
+   numbers and buttons, my cards beside my seat instead of under it. */
+@media (orientation: landscape) and (max-height: 480px) {
+    nav { display: none; }
+    :root { --nav-h: 0px; }
+    .tp { --cw: 40px; --cw-hero: 48px; --bar-h: 3.5rem; }
+    #botThinking { display: none; }   /* no room between the pot and my seat; the acting seat is outlined */
+    .tp-center { margin-top: 20px; gap: 4px; }   /* the bets of the top row go between the seats and the board */
+    #communityCards .poker-card { font-size: calc(var(--cw) * .4); }
+    #myCards .poker-card { font-size: calc(var(--cw-hero) * .34); }
+    .tp-main { position: relative; min-height: 0; max-width: none; }
+    .tp-bar { grid-template-columns: minmax(0, 1fr) auto auto; padding: 4px 2px; }
+    .tp-info { grid-column: 2; grid-row: 1; align-self: center; flex-wrap: nowrap; white-space: nowrap; }
+    .tp-btns { grid-column: 3; }
+    .tp-hero { position: absolute; left: calc(50% + 60px); bottom: calc(var(--bar-h) + 4px); padding: 0; min-height: 0; z-index: 5; }
+    .tp-pot { font-size: .95rem; }
 }
 </style>
 
@@ -326,7 +352,7 @@
         const center = document.querySelector('.tp-center'), box = document.getElementById('notifications');
         if (!center || !box) return;
         // phone: no free spot on the table with 6-9 seats and their bets, so the notice takes the title's place in the top line
-        const bar = document.querySelector('.tp-bar'), phone = window.matchMedia('(max-width: 700px)');
+        const bar = document.querySelector('.tp-bar'), phone = window.matchMedia('(max-width: 700px), (orientation: landscape) and (max-height: 480px)');
         const home = () => (phone.matches ? bar : center).appendChild(box);
         home();
         phone.addEventListener('change', home);
@@ -991,7 +1017,17 @@
     }
 
     function confirmBet() {
-        const amount = parseInt(document.getElementById('betAmount').value);
+        const input = document.getElementById('betAmount'), slider = document.getElementById('betSlider');
+        const amount = parseInt(input.value);
+        // out of range: say so and put the nearest allowed amount in, instead of sending something the server refuses
+        const lo = Number(slider.min), hi = Number(slider.max);
+        if (!(amount >= lo && amount <= hi)) {
+            const fix = amount > hi ? hi : lo;
+            input.value = fix;
+            slider.value = fix;
+            showNotification(I18N.t(amount > hi ? '最多 ${0}' : '最少 ${0}', fix), 'error', 3000);
+            return;
+        }
         if (amount && amount > 0) {
             // 简化逻辑：根据当前投注情况决定是下注还是加注
             if (currentTableState && currentTableState.current_bet > 0) {
@@ -1717,11 +1753,35 @@
         8: [[0, 1], [-0.95, 0.85], [-1, 0.3], [-1, -0.68], [-0.45, -1], [0.45, -1], [1, -0.68], [1, 0.3]],
         9: [[0, 1], [-0.95, 0.85], [-1, 0.3], [-1, -0.68], [-0.45, -1], [0.45, -1], [1, -0.68], [1, 0.3], [0.95, 0.85]],
     };
-    const phoneQuery = window.matchMedia('(max-width: 700px)');
+    const phoneQuery = window.matchMedia('(max-width: 700px), (orientation: landscape) and (max-height: 480px)');
+
+    // phone on its side: room for more seats along the top; the spot right of mine holds my cards
+    const SIDEWAYS_SEATS = {
+        1: [[0, 1]],
+        2: [[0, 1], [0, -1]],
+        3: [[0, 1], [-1, -0.7], [1, -0.7]],
+        4: [[0, 1], [-1, 0], [0, -1], [1, 0]],
+        5: [[0, 1], [-1, 0.3], [-0.5, -1], [0.5, -1], [1, 0.3]],
+        6: [[0, 1], [-1, 0.5], [-0.8, -1], [0, -1], [0.8, -1], [1, 0.5]],
+        7: [[0, 1], [-1, 0.6], [-1, -0.4], [-0.35, -1], [0.35, -1], [1, -0.4], [1, 0.6]],
+        8: [[0, 1], [-1, 0.6], [-1, -0.4], [-0.6, -1], [0, -1], [0.6, -1], [1, -0.4], [1, 0.6]],
+        9: [[0, 1], [-0.6, 1], [-1, 0.2], [-0.9, -1], [-0.3, -1], [0.3, -1], [0.9, -1], [1, 0.2], [0.9, 1]],
+    };
+    // small phone held upright: no height left for a seat beside the board, so the upper side seats join the top row
+    const SHORT_SEATS = Object.assign({}, PHONE_SEATS, {
+        3: [[0, 1], [-0.8, -1], [0.8, -1]],
+        6: [[0, 1], [-1, 0.6], [-1, -1], [0, -1], [1, -1], [1, 0.6]],
+        7: [[0, 1], [-1, 0.6], [-1, -1], [-0.334, -1], [0.334, -1], [1, -1], [1, 0.6]],
+        8: [[0, 1], [-1, 0.85], [-1, 0.25], [-1, -1], [0, -1], [1, -1], [1, 0.25], [1, 0.85]],
+        9: [[0, 1], [-1, 0.85], [-1, 0.25], [-1, -1], [-0.334, -1], [0.334, -1], [1, -1], [1, 0.25], [1, 0.85]],
+    });
+    const shortQuery = window.matchMedia('(max-width: 700px) and (max-height: 620px)');
+    const sidewaysQuery = window.matchMedia('(orientation: landscape) and (max-height: 480px)');
 
     function seatPosition(index, count) {
         if (phoneQuery.matches) {
-            const table = PHONE_SEATS[Math.min(count, 9)] || PHONE_SEATS[9];
+            const all = sidewaysQuery.matches ? SIDEWAYS_SEATS : shortQuery.matches ? SHORT_SEATS : PHONE_SEATS;
+            const table = all[Math.min(count, 9)] || all[9];
             const [u, v] = table[index % table.length];
             return { u, v };
         }
@@ -1730,13 +1790,15 @@
     }
 
     // 窗口宽度越过手机断点时重画座位
-    let lastPhoneLayout = phoneQuery.matches;
-    phoneQuery.addEventListener('change', () => {
-        if (phoneQuery.matches !== lastPhoneLayout && currentTableState && currentTableState.players) {
-            lastPhoneLayout = phoneQuery.matches;
+    const layoutKind = () => [phoneQuery, sidewaysQuery, shortQuery].map(q => q.matches).join();
+    let lastLayout = layoutKind();
+    const redrawSeats = () => {
+        if (layoutKind() !== lastLayout && currentTableState && currentTableState.players) {
+            lastLayout = layoutKind();
             displayPlayers(currentTableState.players);
         }
-    });
+    };
+    [phoneQuery, sidewaysQuery, shortQuery].forEach(q => q.addEventListener('change', redrawSeats));
 
     function displayPlayers(players) {
         const container = document.getElementById('playersArea');
@@ -1802,8 +1864,16 @@
         const fx = (felt.left + felt.right) / 2, fy = (felt.top + felt.bottom) / 2;
         const seats = [...container.querySelectorAll('.tp-seat')];
         const rects = new Map(seats.map(e => [e, e.getBoundingClientRect()]));
-        const fixed = ['#communityCards', '.tp-pot', '.tp-info', '#myCards'].map(q => document.querySelector(q)).filter(Boolean).map(e => e.getBoundingClientRect());
+        const fixed = ['#communityCards', '.tp-pot', sidewaysQuery.matches ? '.tp-bar' : '.tp-info', '#myCards'].map(q => document.querySelector(q)).filter(Boolean).map(e => e.getBoundingClientRect());
         const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        // a chip right against the pot reads as one number ("$340$70"): keep some air there
+        const pot = fixed[1];
+        if (pot) fixed[1] = { left: pot.left - 8, right: pot.right + 8, top: pot.top, bottom: pot.bottom };
+        // the strip at the bottom belongs to the action bar and the vote: a chip there is hidden as soon as one of them shows
+        if (phoneQuery.matches) {
+            const main = document.querySelector('.tp-main').getBoundingClientRect();
+            fixed.push({ left: -1e4, right: 1e4, top: main.bottom - parseFloat(getComputedStyle(document.querySelector('.tp-main')).paddingBottom), bottom: 1e5 });
+        }
         const placed = [];   // chips already put down: two chips must not lie on each other either
         // seats nearest the middle column first: they have the fewest free spots, the side seats can also use their outer end
         const off = e => Math.abs((rects.get(e).left + rects.get(e).right) / 2 - fx);
@@ -1821,7 +1891,7 @@
             const vy = (s.height + c.height) / 2 + gap, hx = (s.width + c.width) / 2 + gap;
             const sgy = uy >= 0 ? 1 : -1, sgx = ux >= 0 ? 1 : -1;
             const ex = (s.width - c.width) / 2;   // above/below the seat, but at its left or right end
-            const tries = [[ux * t, uy * t], [0, sgy * vy], [0, -sgy * vy], [sgx * hx, 0], [-sgx * ex, sgy * vy], [-sgx * ex, -sgy * vy], [sgx * ex, sgy * vy], [sgx * ex, -sgy * vy]];
+            const tries = [[ux * t, uy * t], [0, sgy * vy], [0, -sgy * vy], [sgx * hx, 0], [-sgx * ex, sgy * vy], [-sgx * ex, -sgy * vy], [sgx * ex, sgy * vy], [sgx * ex, -sgy * vy], [-sgx * hx, 0]];
             let pick = tries[0];
             for (const [mx, my] of tries) {
                 const r = { left: sx + mx - c.width / 2, right: sx + mx + c.width / 2, top: sy + my - c.height / 2, bottom: sy + my + c.height / 2 };

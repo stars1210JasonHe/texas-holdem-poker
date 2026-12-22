@@ -5,8 +5,8 @@ phone, music panel collapsed to an icon); widened after two plan reviews the sam
 landscape phone, bet panel, long name, a whole hand, notices, HTML in a table title). Run on 1df4605 (main before the
 redesign) it must FAIL; see docs/frontend/EXPECTED_LAYOUT.md for the readings taken there.
 
-Sizes: desktop 1440x900, laptop 1366x768, phone 390x844 (all checks); landscape phone 844x390 (L1, L2, L6, L7 only:
-a 390 px high screen is not expected to show the whole table without scrolling).
+Sizes: desktop 1440x900, laptop 1366x768, phone 390x844 (all checks); landscape phone 844x390 (all checks since
+2026-12-22; before that L1, L2, L6, L7 only, and a player holding the phone sideways could not see their own cards).
 
   L1  no control is covered: for every visible button / input / select / link, scrolled to the centre of the view,
       document.elementFromPoint at its centre AND at its four inner corners (15 % / 85 %) lands on the control or
@@ -50,9 +50,9 @@ pytestmark = pytest.mark.skipif(os.environ.get('SKIP_BROWSER') == '1', reason='S
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SIZES = {'desktop': (1440, 900), 'laptop': (1366, 768), 'phone': (390, 844), 'landscape': (844, 390),
-         'phone_browser': (393, 671), 'phone_small': (360, 640)}
-FULL = ('desktop', 'laptop', 'phone', 'phone_browser', 'phone_small')            # sizes that get L3 / L4 as well
-MOBILE = ('phone', 'landscape', 'phone_browser', 'phone_small')
+         'phone_browser': (393, 671), 'phone_small': (360, 640), 'phone_se': (375, 553)}
+FULL = ('desktop', 'laptop', 'phone', 'landscape', 'phone_browser', 'phone_small', 'phone_se')   # sizes that get L3 / L4 as well
+MOBILE = ('phone', 'landscape', 'phone_browser', 'phone_small', 'phone_se')
 SHOT_DIR = os.environ.get('POKER_LAYOUT_SHOTS')   # optional: save one full-page screenshot per page and size
 XSS_TITLE = '<img src=x onerror=__x=1>'          # 25 characters, inside the title field's maxlength of 30
 
@@ -586,8 +586,30 @@ BAR_OVER_CARDS_JS = r"""() => {
   return ['#nextRoundVote', '#actionButtons'].map(q => document.querySelector(q)).filter(e => !e.classList.contains('hidden'))
     .filter(b => b.getBoundingClientRect().top < c.bottom - 1).map(b => '#' + b.id + ' covers my cards');
 }"""
+SWEEP_VIEW_JS = r"""() => {
+  // seats, board, pot, numbers and my cards all on the first screen, above the bottom bar; nothing on my cards or the pot
+  const out = [], bar = ['#nextRoundVote', '#actionButtons'].map(q => document.querySelector(q)).find(e => !e.classList.contains('hidden'));
+  const floor = bar ? bar.getBoundingClientRect().top : innerHeight;
+  const seats = [...document.querySelectorAll('[data-seat]')].map(e => ['seat ' + e.dataset.seat, e]);
+  const things = [['board', '#communityCards'], ['pot', '.tp-pot'], ['my cards', '#myCards'], ['numbers', '.tp-info']]
+    .map(([n, q]) => [n, document.querySelector(q)]).concat(seats)
+    .concat([...document.querySelectorAll('[data-seat] .bet')].map(e => ['bet chip of seat ' + e.closest('[data-seat]').dataset.seat, e]));
+  const ov = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const mine = document.querySelector('#myCards').getBoundingClientRect(), pot = document.querySelector('.tp-pot').getBoundingClientRect();
+  if (!mine.width) out.push('my cards not drawn');
+  for (const [n, e] of things) {
+    const r = e.getBoundingClientRect();
+    if (r.top < 0 || r.left < 0 || r.right > innerWidth + 0.5 || r.bottom > floor + 1)
+      out.push(`${n} not fully on the first screen (bottom ${Math.round(r.bottom)}, bar at ${Math.round(floor)})`);
+    if (n !== 'my cards' && ov(r, mine)) out.push(n + ' overlaps my cards');
+  }
+  for (const [n, e] of seats) if (ov(e.getBoundingClientRect(), pot)) out.push(n + ' overlaps the pot');
+  return out;
+}"""
 # page sizes seen by a phone browser: full screen, with its bars collapsed, with its bars showing, and small phones
-PHONE_PAGES = [(390, 844), (393, 750), (393, 671), (375, 667), (360, 640)]
+PHONE_PAGES = [(390, 844), (393, 750), (393, 671), (375, 667), (360, 640), (375, 553)]
+# phones on their side, without and with the browser's bars, and a small one
+SIDEWAYS_PAGES = [(844, 390), (750, 340), (667, 331)]
 
 
 def test_phone_sweep(server, browser):
@@ -599,7 +621,7 @@ def test_phone_sweep(server, browser):
     bad, cells = [], 0
     try:
         _enter_table(page, lambda *a, **k: page.wait_for_timeout(600), 'phone_browser', 9, 'sweep')
-        for w, h in PHONE_PAGES:
+        for w, h in PHONE_PAGES + SIDEWAYS_PAGES:
             page.set_viewport_size({'width': w, 'height': h})
             for n in range(2, 10):
                 for vote in (False, True):
@@ -607,7 +629,7 @@ def test_phone_sweep(server, browser):
                     page.evaluate(NOTICE_JS)
                     page.wait_for_timeout(350)
                     res = (page.evaluate(SEATS_JS, n) + page.evaluate(CHIP_OVER_JS) + page.evaluate(NOTICE_OVER_JS)
-                           + page.evaluate(BAR_OVER_CARDS_JS))
+                           + page.evaluate(BAR_OVER_CARDS_JS) + page.evaluate(SWEEP_VIEW_JS))
                     if drawn != n:
                         res.append(f'{drawn} seats drawn')
                     if n in (6, 9):
@@ -617,7 +639,7 @@ def test_phone_sweep(server, browser):
                     bad += [f'{w}x{h} {n} seats{" vote" if vote else ""}: {x}' for x in res]
     finally:
         ctx.close()
-    assert cells == len(PHONE_PAGES) * 8 * 2
+    assert cells == len(PHONE_PAGES + SIDEWAYS_PAGES) * 8 * 2
     assert not bad, '\n'.join(bad)
 
 

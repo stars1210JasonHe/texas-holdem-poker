@@ -9,7 +9,9 @@ This file records the changes made in this fork relative to the upstream reposit
 ## 2026-12-22 — 手机牌桌重排；公网服务器设置 / Phone table layout; settings for a public server
 
 - 手机浏览器的页面比屏幕矮（393x671 左右），座位曾盖住公共牌。座位牌改为两行、标题栏省一行、提示条移到标题处、“下一轮”投票条放到底部；下注金额行改在操作栏里，不再挡住自己的手牌。 A phone browser's page is shorter than the screen (about 393x671) and seats covered the board. Seat plates are two lines, the title bar is one line shorter, notices use the title's place, the next-round vote sits at the bottom, and the bet amount row opens inside the action bar instead of over the player's own cards.
-- `tests/test_browser_layout.py`：新增 `test_phone_sweep`（5 种页面大小 x 2-9 个座位 x 打牌/投票）。 New `test_phone_sweep` (5 page sizes x 2-9 seats x play/vote).
+- `tests/test_browser_layout.py`：新增 `test_phone_sweep`（9 种页面大小 x 2-9 个座位 x 打牌/投票）。 New `test_phone_sweep` (9 page sizes x 2-9 seats x play/vote).
+- 修复：服务端拒绝一个动作（例如加注低于最小值）时没有任何回应，而页面已收起按钮，牌桌从此停住。现在会还回行动权并说明原因；页面也会先检查金额。 Fix: a refused action (a raise below the minimum, say) got no answer while the page had already hidden its buttons, so the table stopped for good. The turn is now given back with the reason, and the page checks the amount first. Test: `tests/test_refused_action.py`.
+- 手机横屏和小屏手机（375x553）有自己的布局：自己的牌、公共牌、所有座位和按钮都在一屏内。 Phones held sideways and small phones (375x553) have their own layout: my cards, the board, every seat and the buttons on one screen.
 - 新设置 `POKER_MAX_TABLES`、`POKER_TRUSTED_PROXIES`（默认 0，行为不变）。 New settings `POKER_MAX_TABLES` and `POKER_TRUSTED_PROXIES` (default 0, behaviour unchanged).
 
 ## 2026-12-16 — 专家机器人河牌求解：按对手翻前观察频率构建范围（默认关闭） / EXPERT river solve: opponent ranges from observed preflop frequencies (off by default)

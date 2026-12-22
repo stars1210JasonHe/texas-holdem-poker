@@ -680,18 +680,7 @@ def _process_bot_actions_locked(table_id: str):
             
             if player_session:
                 print(f"🎯 轮到人类玩家 {current_player.nickname} 行动")
-                socketio.emit('your_turn', {
-                    'current_bet': table.current_bet,
-                    'min_bet': table.big_blind,
-                    'pot': table.pot,
-                    'your_bet': current_player.current_bet,
-                    'your_chips': current_player.chips,
-                    # 底池限注（PLO）：本次最多下注/加注到的总额，前端用作滑块与输入框上限
-                    **({'max_raise_to': table.pot_limit_bounds_for(current_player)['max_to']}
-                       if table.is_pot_limit else {}),
-                    # client state contract: what this player may do now, with amount bounds
-                    'legal_actions': table.legal_actions(current_player),
-                }, room=player_session)
+                socketio.emit('your_turn', _your_turn_payload(table, current_player), room=player_session)
                 
                 return result
     except Exception as e:
@@ -2307,6 +2296,20 @@ def handle_start_hand():
         emit('error', {'message': f'开始游戏失败: {str(e)}'})
 
 
+def _your_turn_payload(table, player):
+    return {
+        'current_bet': table.current_bet,
+        'min_bet': table.big_blind,
+        'pot': table.pot,
+        'your_bet': player.current_bet,
+        'your_chips': player.chips,
+        # 底池限注（PLO）：本次最多下注/加注到的总额，前端用作滑块与输入框上限
+        **({'max_raise_to': table.pot_limit_bounds_for(player)['max_to']} if table.is_pot_limit else {}),
+        # client state contract: what this player may do now, with amount bounds
+        'legal_actions': table.legal_actions(player),
+    }
+
+
 @socketio.on('player_action')
 @locked_table(_session_table_id)
 def handle_player_action(data):
@@ -2408,6 +2411,14 @@ def handle_player_action(data):
             if hand_ended:
                 print(f"🏆 手牌结束，调用handle_hand_end函数")
                 handle_hand_end(table_id, winner, showdown_info)
+        else:
+            # The page hides its buttons as soon as an action is sent. A refused one (a raise below the minimum, say) used to get
+            # no answer, so the buttons never came back and the table waited forever. Give the turn back, then say why.
+            # Not this player's turn (a double click whose first half counted): nothing to give back, stay silent as before.
+            current = table.get_current_player()
+            if current and current.id == player_id:
+                emit('your_turn', _your_turn_payload(table, current))
+                emit('error', {'message': result.get('message') or '无效的动作', 'code': 'action_refused'})
             
     except Exception as e:
         print(f"处理玩家动作失败: {e}")
