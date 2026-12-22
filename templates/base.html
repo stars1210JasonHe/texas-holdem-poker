@@ -234,7 +234,7 @@
             socket = io({
                 // 配置重连策略
                 reconnection: true,
-                reconnectionAttempts: 3,
+                reconnectionAttempts: Infinity,   // a phone can be offline for minutes (locked, in a lift)
                 reconnectionDelay: 1000,
                 reconnectionDelayMax: 3000,
                 timeout: 20000,

@@ -1468,17 +1468,21 @@ def handle_disconnect():
                             # mid-hand a folded or all-in player has nothing left to decide: keep the status, so the
                             # all-in stays a contender and the fold stays a fold (mark_offline_humans catches them
                             # before the next hand is dealt)
-                            keep = table.hand_in_progress() and player.status in (PlayerStatus.FOLDED,
-                                                                                  PlayerStatus.ALL_IN)
+                            # A player who still has to act stays in the hand too: the table waits for them until the grace
+                            # period ends (remove_if_still_absent). Taking them out at once gave the pot away, or left the
+                            # table with nobody to act, whenever a phone lost its connection for a second.
+                            keep = table.hand_in_progress() and (
+                                player.status in (PlayerStatus.FOLDED, PlayerStatus.ALL_IN)
+                                or (player.status == PlayerStatus.PLAYING and player in table.hand_players))
                             if (blinds_off(table) and table.hand_in_progress()
                                     and player.status == PlayerStatus.PLAYING and player in table.hand_players):
                                 # blind-off: stays in this hand, checked/folded automatically when it is their turn
                                 table.away_ids = set(getattr(table, 'away_ids', ())) | {player.id}
-                                keep = True
                             if player.status != PlayerStatus.BROKE and not keep:
                                 player.status = PlayerStatus.DISCONNECTED
                                 print(f"玩家 {nickname} 在房间 {table.title} 标记为断线")
                             # 广播更新的房间状态（其他玩家看到"断线"标识）
+                            socketio.emit('player_away', {'player_id': player_id}, room=table_id)
                             socketio.emit('table_updated', table.get_table_state(), room=table_id)
                             break
             
@@ -1882,7 +1886,7 @@ def handle_join_table(data):
             # 如果内存中没有，尝试从数据库加载
             db_table = db.get_table(table_id)
             if not db_table:
-                emit('error', {'message': '房间不存在'})
+                emit('error', {'message': '房间不存在', 'code': 'table_gone'})
                 return
             
             # 重新创建内存中的Table对象
@@ -1972,6 +1976,24 @@ def handle_join_table(data):
                             player.status = PlayerStatus[db_player['status'].upper()]
                             table.add_player_at_position(player, db_player['position'])
             
+            # Before the state is built: it used to be built first, so the one coming back got a table on which they were still
+            # gone, and nobody else was told that they are back.
+            # 恢复断线玩家的状态（页面跳转/刷新后的重连）
+            back_online(table, player_id)
+            table_player = table.get_player(player_id)
+            if table_player and table_player.status == PlayerStatus.DISCONNECTED:
+                if table_player.chips > 0:
+                    table_player.status = (PlayerStatus.WAITING if table.game_stage == GameStage.WAITING
+                                           or (table.hand_in_progress() and table_player not in table.hand_players)
+                                           else PlayerStatus.PLAYING)
+                    print(f"玩家 {nickname} 重连，状态恢复为 {table_player.status.value}")
+                else:
+                    table_player.status = PlayerStatus.BROKE
+                    print(f"玩家 {nickname} 重连，无筹码恢复为观察者")
+            
+            emit('player_back', {'player_id': player_id}, room=table_id, include_self=False)
+            emit('table_updated', table.get_table_state(), room=table_id, include_self=False)
+
             table_state = table.get_table_state(player_id)
             # 标记是否处于下一轮投票阶段（一局结束后刷新页面也能恢复投票按钮）
             table_state['next_round_voting'] = (table.game_stage == GameStage.FINISHED)
@@ -1987,18 +2009,6 @@ def handle_join_table(data):
                 'table': table_state,
                 'reconnected': True
             })
-            
-            # 恢复断线玩家的状态（页面跳转/刷新后的重连）
-            back_online(table, player_id)
-            table_player = table.get_player(player_id)
-            if table_player and table_player.status == PlayerStatus.DISCONNECTED:
-                if table_player.chips > 0:
-                    table_player.status = (PlayerStatus.WAITING if table.game_stage == GameStage.WAITING
-                                           else PlayerStatus.PLAYING)
-                    print(f"玩家 {nickname} 重连，状态恢复为 {table_player.status.value}")
-                else:
-                    table_player.status = PlayerStatus.BROKE
-                    print(f"玩家 {nickname} 重连，无筹码恢复为观察者")
             
             # 如果游戏正在进行且玩家有手牌，发送手牌
             table_player = table.get_player(player_id)

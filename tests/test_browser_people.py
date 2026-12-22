@@ -1,11 +1,11 @@
 """Several people at one table, each in their own phone browser. Every other browser test plays one person against bots, so nobody noticed
 that the page of those already seated never showed a second person sitting down (found 2026-12-22 on a public server, there since the
 first version)."""
-import os, re, time, uuid
+import os, re, subprocess, sys, tempfile, time, uuid
 
 import pytest
 
-from test_browser_layout import BASE, browser, server, pytestmark   # noqa: F401 (fixtures; pytestmark = SKIP_BROWSER)
+from test_browser_layout import BASE, PORT, REPO, _port_open, browser, server, pytestmark   # noqa: F401 (fixtures; pytestmark = SKIP_BROWSER)
 
 SHOWN = "s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }"
 SEES = "() => [...document.querySelectorAll('[data-seat] .nm > span:first-child')].map(e => e.textContent.trim()).sort()"
@@ -50,6 +50,14 @@ def act_once(pages):
     return None
 
 
+def first_act(pages):
+    end = time.time() + 6                            # the buttons follow the deal after half a second
+    while time.time() < end:
+        if act_once(pages):
+            return
+    raise AssertionError('nobody got buttons within 6 s of the deal')
+
+
 def finish_hand(pages):
     end = time.time() + 60
     while time.time() < end:
@@ -58,7 +66,7 @@ def finish_hand(pages):
                 p.locator(DONE).first.tap()
             return
         act_once(pages)
-    raise AssertionError('hand not finished in 60 s: ' + repr([p.evaluate('() => [stageOf(), toActOf(), document.querySelector("#handNumber").textContent]') for p in pages]))
+    raise AssertionError('hand not finished in 60 s: ' + repr([p.evaluate('() => [stageOf(), toActOf(), document.querySelector("#handNumber").textContent, currentPlayer.nickname, [...document.querySelectorAll("div.fixed button")].map(b => b.textContent.trim().slice(0, 12))]') for p in pages]))
 
 
 def test_three_people(server, browser):
@@ -98,7 +106,7 @@ def test_three_people(server, browser):
         assert len({f for f in faces}) == 3, faces       # each sees their own two cards
         total = ann.evaluate(MONEY)
         assert total == 3000
-        assert act_once(people) or act_once(people)
+        first_act(people)
 
         before = bob.inner_text('#myCards')              # a reload in the middle of a hand: same seat, same cards
         bob.reload()
@@ -133,3 +141,111 @@ def test_three_people(server, browser):
     finally:
         for p in people:
             p.context.close()
+
+
+def two_seated(browser, errors):
+    (ann, a), (bob, b) = (person(browser, n, errors) for n in ('Ann', 'Bob'))
+    ann.locator('#createTableBtn').tap()
+    ann.fill('#tableTitle', 'two')
+    ann.select_option('#maxPlayers', '2')
+    ann.locator('#createTableForm button[type=submit]').tap()
+    ann.wait_for_url('**/table/**', timeout=20000)
+    ready(ann, 1)
+    bob.goto(ann.url)
+    ready(bob, 2)
+    ready(ann, 2)
+    ann.locator('#startHandBtn').tap()
+    for p in (ann, bob):
+        p.wait_for_function('() => document.querySelectorAll("#myCards > *").length === 2', timeout=15000)
+    return ann, bob
+
+
+def test_connection_lost_in_mid_hand(server, browser):
+    """A phone that loses its connection comes back to the same table by itself. The page used to register again and never rejoin: it
+    looked connected and got nothing of the table any more."""
+    errors = []
+    ann, bob = two_seated(browser, errors)
+    try:
+        first_act([ann, bob])
+        before = bob.inner_text('#myCards')
+        old = bob.evaluate('() => socket.id')
+        bob.evaluate('() => { window.__kept = true;  socket.io.engine.close(); }')
+        bob.wait_for_function('old => socket.connected && socket.id !== old', arg=old, timeout=20000)
+        bob.wait_for_timeout(1500)
+        assert bob.inner_text('#myCards') == before
+        assert ann.evaluate('() => toActOf()') and ann.evaluate('() => toActOf()') == bob.evaluate('() => toActOf()')
+        finish_hand([ann, bob])
+        for p in (ann, bob):
+            p.locator('#voteNextRoundBtn').tap(timeout=10000)
+        for p in (ann, bob):
+            p.wait_for_function('() => document.querySelector("#handNumber").textContent === "2" && document.querySelectorAll("#myCards > *").length === 2',
+                                timeout=20000)
+        assert bob.evaluate('() => window.__kept === true'), 'the page was reloaded'
+
+        # gone for longer: the others see it, the hand waits, nobody has won by default ...
+        bob.evaluate('() => { socket.disconnect(); }')
+        ann.wait_for_function("() => document.querySelector('#seats, body').innerText.includes('断线')", timeout=10000)
+        ann.wait_for_timeout(3000)
+        assert ann.evaluate('() => [stageOf(), currentTableState.players.length, !!toActOf()]') == ['pre_flop', 2, True]
+        bob.evaluate('() => { socket.connect(); }')
+        ann.wait_for_function('() => awayIds.size === 0', timeout=10000)
+        first_act([ann, bob])
+        # ... and gone for good: after the grace period (30 s) the hand goes to the one who stayed
+        bob.evaluate('() => { socket.disconnect(); }')
+        ready_after = time.time() + 45
+        while time.time() < ready_after and not ann.locator(DONE).count():
+            act_once([ann])
+        assert ann.locator(DONE).count(), ann.evaluate('() => [stageOf(), toActOf(), currentTableState.players.length]')
+        assert ann.evaluate('() => currentTableState.players.length') == 1
+        assert not errors, errors
+    finally:
+        ann.context.close()
+        bob.context.close()
+
+
+def test_server_restart_in_mid_hand(browser):
+    """The hand that was cut off is void (README); both people come back to the table without touching anything and can play on."""
+    if _port_open(PORT):
+        pytest.skip('needs the port of the shared server: run after it stopped')
+    cwd, errors, procs = tempfile.mkdtemp(prefix='poker-restart-'), [], []
+    env = dict(os.environ, POKER_ASYNC_MODE='threading', POKER_PORT=str(PORT), POKER_HOST='127.0.0.1', PYTHONUTF8='1', PYTHONIOENCODING='utf-8')
+    env.pop('POKER_DEBUG', None)
+    log = open(os.path.join(cwd, 'server.log'), 'w', encoding='utf-8')
+
+    def start():
+        procs.append(subprocess.Popen([sys.executable, os.path.join(REPO, 'app.py')], cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT))
+        end = time.time() + 60
+        while not _port_open(PORT):
+            assert procs[-1].poll() is None and time.time() < end, f'server did not start, see {log.name}'
+            time.sleep(0.3)
+
+    def stop():
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(procs[-1].pid)], capture_output=True)
+        procs[-1].kill()
+        procs[-1].wait(timeout=20)
+
+    start()
+    people = []
+    try:
+        people = ann, bob = two_seated(browser, errors)
+        first_act(people)
+        stop()
+        ann.wait_for_timeout(12000)                      # longer than the three attempts after which the page used to give up
+        start()
+        for p in people:
+            p.wait_for_function('() => socket.connected && stageOf() === "waiting"', timeout=30000)
+            ready(p, 2)                                  # whoever came back first sees the other return
+            assert p.evaluate('() => document.querySelectorAll("#myCards > *").length') == 0, 'cards of a void hand'
+            assert not p.evaluate(SHOWN, '#foldBtn')
+            assert p.evaluate(MONEY) == 2000
+        ann.locator('#startHandBtn').tap()
+        for p in people:
+            p.wait_for_function('() => document.querySelectorAll("#myCards > *").length === 2', timeout=15000)
+        finish_hand(people)
+        assert not errors, errors
+    finally:
+        for p in people:
+            p.context.close()
+        stop()
+        log.close()

@@ -450,11 +450,13 @@
 
     // 初始化Socket连接
     function initSocketConnection() {
-        // 注册玩家会话
-        socket.emit('register_player', {
+        // 注册玩家会话；断线重连后是新的连接，要重新注册，否则创建/加入房间会被拒绝
+        const register = () => socket.emit('register_player', {
             player_id: currentPlayer.id,
             nickname: currentPlayer.nickname
         });
+        if (socket.connected) register();
+        socket.on('connect', register);
 
         // 监听注册结果
         socket.on('player_registered', function(data) {

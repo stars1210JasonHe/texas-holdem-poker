@@ -734,6 +734,8 @@
         socket.on('table_updated', handleTableUpdated);
         socket.on('player_joined', handlePlayerJoined);
         socket.on('bot_added', handleBotAdded);
+        socket.on('player_away', d => { awayIds.add(d.player_id); updateTableDisplay(); });
+        socket.on('player_back', d => { awayIds.delete(d.player_id); updateTableDisplay(); });
         socket.on('player_left', handlePlayerLeft);
         socket.on('hand_complete', handleHandComplete);
         socket.on('hand_ended', handleHandEnded);
@@ -800,24 +802,6 @@
             showNotification('连接断开，正在重连...', 'warning');
         });
         
-        // 监听重连事件
-        socket.on('reconnect', function(attemptNumber) {
-            console.log('🔄 WebSocket重连成功，尝试次数:', attemptNumber);
-            showNotification('重连成功！', 'success');
-            registerAndJoinTable();
-        });
-        
-        // 监听重连尝试
-        socket.on('reconnect_attempt', function(attemptNumber) {
-            console.log('🔄 正在尝试重连...', attemptNumber);
-        });
-        
-        // 监听重连失败
-        socket.on('reconnect_failed', function() {
-            console.log('❌ 重连失败');
-            showNotification('连接失败，请刷新页面', 'error');
-        });
-        
         // 如果已经连接，直接注册
         if (socket.connected) {
             console.log('✅ WebSocket已连接，直接注册');
@@ -837,6 +821,9 @@
             }
             console.error('❌ 连接错误:', data);
             showNotification(data.message || '连接错误', 'error');
+            if (data.code === 'table_gone') {   // closed while this page was offline
+                setTimeout(() => { location.href = '/lobby'; }, 1500);
+            }
         });
 
         // 监听玩家不存在错误
@@ -849,34 +836,21 @@
         });
     }
     
+    function joinAfterRegister() {
+        socket.emit('join_table', { table_id: tableId });
+    }
+
+    // Runs on every connect, so also after a lost connection or a server restart: the new connection is known to the server only
+    // after registering, and gets this table's events only after joining again (the reply to join_table carries the whole table).
+    const awayIds = new Set();   // offline, but still in the hand: the table waits for them until the grace period ends
+
     function registerAndJoinTable() {
         console.log('📝 注册玩家会话...');
-        
-        // 先注册玩家会话，发送完整的玩家信息
-        socket.emit('register_player', { 
+        socket.off('register_response', joinAfterRegister);
+        socket.once('register_response', joinAfterRegister);
+        socket.emit('register_player', {
             player_id: myPlayerId,
             nickname: currentPlayer.nickname
-        });
-        
-        // 监听注册结果
-        socket.on('player_registered', function(data) {
-            console.log('📝 玩家注册结果:', data);
-            if (data.success) {
-                console.log('🚪 加入牌桌房间...');
-                // 注册成功后加入牌桌房间
-                socket.emit('join_table', { table_id: tableId });
-                
-                // 添加超时检查，如果3秒内没有收到table_joined事件，就手动请求牌桌状态
-                setTimeout(() => {
-                    if (!currentTableState) {
-                        console.log('⚠️  3秒内未收到table_joined事件，手动请求牌桌状态');
-                        socket.emit('get_table_state', { table_id: tableId });
-                    }
-                }, 3000);
-            } else {
-                showNotification('注册失败，请重新进入', 'error');
-                setTimeout(() => location.href = '/lobby', 2000);
-            }
         });
         
         // 添加超时处理
@@ -1124,7 +1098,11 @@
             if (own && stageOf(data.table) !== 'waiting' && own.length === tableVariant().hole_cards) {
                 myHoleCards = own;
                 displayMyCards(own);
+            } else {   // e.g. the hand was cut off by a server restart, or a new one began while this page was offline
+                myHoleCards = null;
+                document.getElementById('myCards').innerHTML = '';
             }
+            hideActionButtons();   // checkIfMyTurn below shows them again when it is my turn
 
             updateTableDisplay();
 
@@ -1943,6 +1921,7 @@
 
     function getPlayerStatusDisplay(player, isActing) {
         // 座位上的一枚小状态标签：轮到谁、弃牌、全下、无筹码、断线；普通在局/等待不显示
+        if (awayIds.has(player.id)) return `<span class="st fold off">${I18N.t('断线')}</span>`;
         if (isActing) {
             return `<span class="st live">${I18N.t(player.is_bot ? '行动中' : '你的回合')}</span>`;
         }
