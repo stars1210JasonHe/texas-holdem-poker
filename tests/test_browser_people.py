@@ -1,0 +1,117 @@
+"""Several people at one table, each in their own phone browser. Every other browser test plays one person against bots, so nobody noticed
+that the page of those already seated never showed a second person sitting down (found 2026-12-22 on a public server, there since the
+first version)."""
+import re, time, uuid
+
+import pytest
+
+from test_browser_layout import BASE, browser, server, pytestmark   # noqa: F401 (fixtures; pytestmark = SKIP_BROWSER)
+
+SHOWN = "s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }"
+SEES = "() => [...document.querySelectorAll('[data-seat] .nm > span:first-child')].map(e => e.textContent.trim()).sort()"
+MONEY = "() => currentTableState.players.reduce((s, p) => s + p.chips, 0) + currentTableState.pot"
+DONE = "div.fixed button:has-text('确定')"
+
+
+def person(browser, name, errors):
+    ctx = browser.new_context(viewport={'width': 393, 'height': 671}, is_mobile=True, has_touch=True)
+    page = ctx.new_page()
+    page.on('pageerror', lambda e: errors.append(f'{name}: {e}'))
+    page.on('dialog', lambda d: d.accept())
+    page.goto(BASE + '/')
+    full = name + uuid.uuid4().hex[:4]
+    page.fill('#nickname', full)
+    page.locator('#joinBtn').tap()
+    page.wait_for_url('**/lobby', timeout=20000)
+    page.wait_for_function('() => typeof socket !== "undefined" && socket && socket.connected')
+    return page, full
+
+
+def ready(page, n):
+    page.wait_for_function(f'() => typeof currentTableState !== "undefined" && currentTableState && currentTableState.players.length === {n}'
+                           f' && document.querySelectorAll("[data-seat]").length === {n}', timeout=15000)
+
+
+def act_once(pages):
+    """The person whose buttons are up checks or calls. -> that page, or None when nobody's are."""
+    for p in pages:
+        if p.evaluate(SHOWN, '#foldBtn'):
+            p.locator('#checkBtn' if p.evaluate(SHOWN, '#checkBtn') else '#callBtn' if p.evaluate(SHOWN, '#callBtn') else '#allinBtn').tap(timeout=5000)
+            p.wait_for_timeout(300)
+            return p
+    pages[0].wait_for_timeout(200)
+    return None
+
+
+def finish_hand(pages):
+    end = time.time() + 60
+    while time.time() < end:
+        if all(p.locator(DONE).count() for p in pages):
+            for p in pages:
+                p.locator(DONE).first.tap()
+            return
+        act_once(pages)
+    raise AssertionError('hand not finished in 60 s: ' + repr([p.evaluate('() => [stageOf(), toActOf(), document.querySelector("#handNumber").textContent]') for p in pages]))
+
+
+def test_three_people(server, browser):
+    errors = []
+    (ann, a), (bob, b), (cat, c) = (person(browser, n, errors) for n in ('Ann', 'Bob', 'Cat'))
+    people = [ann, bob, cat]
+    try:
+        ann.locator('#createTableBtn').tap()
+        ann.fill('#tableTitle', 'people')
+        ann.select_option('#maxPlayers', '6')
+        ann.locator('#createTableForm button[type=submit]').tap()
+        ann.wait_for_url('**/table/**', timeout=20000)
+        ready(ann, 1)
+        bob.goto(ann.url)
+        ready(bob, 2)
+        ready(ann, 2)                                   # those already seated see the newcomer
+        cat.goto(ann.url)
+        for p in people:
+            ready(p, 3)
+        assert all(p.evaluate(SEES) == sorted([a, b, c]) for p in people), [p.evaluate(SEES) for p in people]
+
+        ann.locator('#startHandBtn').tap()
+        for p in people:
+            p.wait_for_function('() => document.querySelectorAll("#myCards > *").length === 2', timeout=15000)
+        faces = [p.inner_text('#myCards') for p in people]
+        assert len({f for f in faces}) == 3, faces       # each sees their own two cards
+        total = ann.evaluate(MONEY)
+        assert total == 3000
+        assert act_once(people) or act_once(people)
+
+        before = bob.inner_text('#myCards')              # a reload in the middle of a hand: same seat, same cards
+        bob.reload()
+        bob.wait_for_function('() => document.querySelectorAll("#myCards > *").length === 2', timeout=20000)
+        ready(bob, 3)
+        assert re.sub(r'\s', '', bob.inner_text('#myCards')) == re.sub(r'\s', '', before)
+        finish_hand(people)
+
+        for p in people:
+            p.locator('#voteNextRoundBtn').tap(timeout=10000)
+        for p in people:
+            p.wait_for_function('() => document.querySelector("#handNumber").textContent === "2" && document.querySelectorAll("#myCards > *").length === 2',
+                                timeout=20000)
+        assert ann.evaluate(MONEY) == total
+
+        ann.evaluate('() => { window.__kept = true; }')
+        cat.locator('#leaveTableBtn').tap()              # one gets up in the middle of the hand; the others play on without a reload
+        cat.wait_for_url('**/lobby', timeout=15000)
+        left = [ann, bob]
+        for p in left:
+            ready(p, 2)
+            assert p.evaluate(SEES) == sorted([a, b])
+        assert 'undefined' not in ann.inner_text('body')
+        finish_hand(left)
+        assert ann.evaluate('() => window.__kept === true'), 'the page was reloaded'
+        for p in left:
+            p.locator('#voteNextRoundBtn').tap(timeout=10000)
+        for p in left:
+            p.wait_for_function('() => document.querySelector("#handNumber").textContent === "3"', timeout=20000)
+        finish_hand(left)
+        assert not errors, errors
+    finally:
+        for p in people:
+            p.context.close()

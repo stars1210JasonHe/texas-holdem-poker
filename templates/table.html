@@ -1298,15 +1298,17 @@
     }
 
     function handlePlayerJoined(data) {
-        currentTableState = data.table;
-        updateTableDisplay();
+        // Without a state in the message the page must keep the one it has: it used to be overwritten with nothing, so nobody at the
+        // table saw a second person sit down.
+        if (data.table) handleTableUpdated(data.table);
+        if (data.player && !data.player.is_bot) showNotification(I18N.t('{0} 加入了牌桌', data.player.nickname), 'success');
         
         // 如果是机器人加入，显示通知
         if (data.player && data.player.is_bot) {
             showNotification(`🤖 机器人 ${data.player.nickname} 已加入牌桌`, 'success');
             
             // 如果现在有2个或更多玩家，提示可以开始游戏
-            if (currentTableState.can_start) {
+            if (currentTableState && currentTableState.can_start) {
                 showNotification('🎮 现在可以开始游戏了！', 'success');
             }
         }
@@ -1332,7 +1334,11 @@
 
     function handlePlayerLeft(data) {
         console.log('玩家离开:', data);
-        showNotification(`👋 ${data.nickname} 离开了牌桌`, 'info');
+        const gone = currentTableState && currentTableState.players ? currentTableState.players.find(p => p.id === data.player_id) : null;
+        const name = data.nickname || (gone ? gone.nickname : '');
+        if (data.table) handleTableUpdated(data.table);
+        showNotification('👋 ' + I18N.t('{0} 离开了牌桌', name), 'info');
+        if (data.table) return;   // no reload: it cost everyone else their view for a few seconds in the middle of a hand
         
         // 重新获取牌桌状态
         // 这里我们需要触发一个状态更新

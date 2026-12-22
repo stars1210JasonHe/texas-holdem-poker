@@ -63,6 +63,8 @@
         '底池限注奥马哈': 'Pot-Limit Omaha',
         '52张牌，4张底牌（2+3），底池限注': '52 cards, 4 hole cards (2 + 3), pot limit',
         '下满底池': 'Pot',
+        '{0} 加入了牌桌': '{0} joined the table',
+        '{0} 离开了牌桌': '{0} left the table',
         '最少 ${0}': 'Minimum ${0}',
         '最多 ${0}': 'Maximum ${0}',
         '小盲': 'Small Blind',

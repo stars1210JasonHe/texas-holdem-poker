@@ -300,7 +300,7 @@ def depart_table(table_id: str, player_id: str) -> None:
         return
     table.remove_player(player_id)
     db.leave_table(table_id, player_id)
-    socketio.emit('player_left', {'player_id': player_id}, room=table_id)
+    socketio.emit('player_left', {'player_id': player_id, 'table': table.get_table_state()}, room=table_id)
     for sid, info in list(player_sessions.items()):
         if isinstance(info, dict) and info.get('player_id') == player_id:
             if session_tables.get(sid) == table_id:
@@ -494,7 +494,8 @@ def remove_if_still_absent(player_id: str, nickname: str, table_ids=None) -> Non
                 db.leave_table(table_id, player.id)  # 从数据库移除
                 socketio.emit('player_left', {
                     'nickname': player.nickname,
-                    'remaining_players': len(table.players)
+                    'remaining_players': len(table.players),
+                    'table': table.get_table_state()
                 }, room=table_id)
                 tables_to_check.append(table_id)
     # 检查并清理空房间
@@ -2059,7 +2060,8 @@ def handle_join_table(data):
                     'nickname': player.nickname,
                     'chips': player.chips,
                     'position': table.get_player_position(player_id)
-                }
+                },
+                'table': table.get_table_state()
             }, room=table_id, include_self=False)
             
             print(f"玩家 {player.nickname} 加入房间 {table.title}")
@@ -2451,7 +2453,8 @@ def handle_leave_table():
             
             # 向房间内其他玩家广播玩家离开
             emit('player_left', {
-                'player_id': player_id
+                'player_id': player_id,
+                'table': table.get_table_state()
             }, room=table_id, include_self=False)
             
             print(f"玩家 {player_id} 离开房间 {table.title}")
